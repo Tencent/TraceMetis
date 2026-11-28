@@ -1,19 +1,24 @@
 # @tracemetis/web
 
-The local web app, the live goal-tree viewer and the static page exporter. One browser
-bundle serves all three surfaces: the service app at `tracemetis serve`, the temporary
-viewer that `tracemetis analyze` opens, and the offline page from `tracemetis export`.
+The local web app, the live goal-tree viewer, the static page exporter and the analysis
+service. One browser bundle serves the first three surfaces: the web app at `tracemetis web`,
+the temporary viewer that `tracemetis analyze` opens, and the offline page from
+`tracemetis export`. The analysis service that `tracemetis serve` runs has its own API and
+control panel ([below](#the-analysis-service)).
 
 The package depends only on `core` and `plugin-sdk`. It owns no files: the CLI's
 `Workbench` implements the `WebHost` interface (sessions, analyses, configuration) and this
-package serves it. That keeps the scan, the analysis runs and `~/.tracemetis` in the CLI.
+package serves it; the CLI's `AnalysisService` implements `AnalysisServiceHost` in the same
+way. That keeps the scan, the analysis runs and `~/.tracemetis` in the CLI.
 
 ## Using it
 
 ```sh
-tracemetis serve            # prints the address; Ctrl+C stops the service
-tracemetis serve --open     # also opens the browser
+tracemetis web            # prints the address; Ctrl+C stops the web app
+tracemetis web --open     # also opens the browser
 ```
+
+Below, "the service" is the web app's server unless the text says the analysis service.
 
 | Page     | What it does                                                                                                                                         |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -81,6 +86,13 @@ details" stage on the finished tree only, without reading the log again. Cards d
 on each other, so an analysis writes **Detail card concurrency** of them at once (two unless
 Settings say otherwise, `concurrency.details` in the file). **Continue**, **Watch live** and
 **Finish** keep the cards an analysis has asked for and write again those whose block changed.
+
+When Settings name an [analysis service](#the-analysis-service), the dialog's **Where to
+analyze** section chooses between **This computer** and **Analysis service**, and for the
+service one of the profiles it offers. It proposes what **New analyses run on** and
+**Profile** in the Settings card say. On the service, the profile chooses the agents and models,
+so the agents table and the connectivity test are hidden; the output language and detail cards
+still apply. Watch live always runs on this computer.
 
 **Connectivity test**, between Cancel and Start in the dialog, sends each distinct agent and
 model the analysis would use a one-word message and shows how each answered, with its time and
@@ -210,6 +222,142 @@ else by its first request. The Cursor
 app stores chat names on the computer it runs on, so the chats of a remote workspace keep their
 first request as the title.
 
+## The analysis service
+
+`tracemetis serve` runs TraceMetis as a service: programs, and the web apps and commands of
+other computers, send it session logs, and it analyzes them on the agent logins and providers of
+the computer it runs on. Analyses run as in the web app, two complete ones at a time unless
+`concurrency.analyses` says otherwise, and are kept in `<work>/analysis-service/`.
+
+```sh
+tracemetis serve                  # API at http://127.0.0.1:8766/api/v1/tracemetis, panel at /
+tracemetis serve --open           # also opens the control panel
+tracemetis serve --paused         # starts paused
+tracemetis serve --host 0.0.0.0   # listens on the network, not only on this computer
+```
+
+It prints the API's address, its access token and the control panel's address. Ctrl+C stops
+it; analyses that run stop with it and continue with Resume. `--max-upload-mb` (512 by
+default) limits the size of a log once decompressed, `--rotate-token` replaces the token and
+`--work-dir` chooses the work directory.
+
+### Profiles
+
+A profile is a named way to analyze: a default agent, provider, model and thinking effort,
+other choices for some of the stages (`label`, `organize`, `name`, `present`), and the language
+and detail cards an analysis writes unless its request says otherwise. Empty fields fall back
+to the saved settings of the service's computer, as in the agents table of Settings. A profile
+is checked as the start dialog's choices are, when it is saved and again when an analysis
+starts with it: an unknown agent or effort, or a provider the service's settings do not define,
+is refused. The profiles are kept in `<work>/analysis-service/profiles.json`; until one is
+saved, the service offers `default`, which uses the saved settings. An analysis that names no
+profile uses the default one.
+
+### The API
+
+Every request sends `Authorization: Bearer <token>`. Answers are JSON (`shared/service.ts`
+holds their types); errors are `{ "error": { "message": … } }` with a 4xx or 5xx status.
+
+| Request                                                     | What it does                                                                                          |
+| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/tracemetis`                                    | Identifies the service: API version, TraceMetis version, state, default profile, accepted log formats |
+| `GET /service`                                              | State, address, work directory, analyses by state, concurrency and upload limit                       |
+| `POST /service/pause`, `/service/resume`                    | Pauses or starts the service                                                                          |
+| `GET /service/logs?after=N`                                 | Service log lines after line `N`, and the number to ask with next                                     |
+| `GET /profiles`, `GET /profiles/<name>`                     | The profiles and the default one, or one profile                                                      |
+| `PUT /profiles/<name>`                                      | Adds or replaces a profile; a different `name` in the body renames it                                 |
+| `DELETE /profiles/<name>`                                   | Removes a profile, but not the last; removing the default makes the first one left the default        |
+| `POST /profiles/<name>/default`                             | Makes it the default                                                                                  |
+| `GET /options`                                              | Agents, efforts, stages, languages and saved providers, for profile editors                           |
+| `POST /analyses?format=&profile=&title=&language=&details=` | Body: the session log, plain or with `Content-Encoding: gzip`. Starts or queues its analysis (202)    |
+| `GET /analyses`, `GET /analyses/<id>`                       | Analyses with their state, progress and profile                                                       |
+| `GET /analyses/<id>/result`                                 | The latest committed tree with box titles and the detail cards written                                |
+| `GET /analyses/<id>/log?after=N`                            | The analysis's own log after line `N`                                                                 |
+| `GET /analyses/<id>/files`, `/files/<path>`                 | The analysis directory's files, and one file's bytes                                                  |
+| `GET /analyses/<id>/export`                                 | The offline HTML page                                                                                 |
+| `POST /analyses/<id>/cancel`, `/resume`                     | Stops it, or continues it from its last committed batch                                               |
+| `POST /analyses/<id>/details`                               | `{ "targets": "all" }` or a list of goal IDs: writes detail cards                                     |
+| `PUT /analyses/<id>/source`                                 | Replaces the log of an analysis that does not run, so Resume continues with what was added            |
+| `DELETE /analyses/<id>`                                     | Stops and removes it with its uploaded log                                                            |
+
+Paths after the first row are relative to `/api/v1/tracemetis`. `format` is detected from the
+log when omitted. A paused service refuses new analyses (503) and starts none of those waiting;
+those running go on. For example:
+
+```sh
+TOKEN=$(cat ~/.tracemetis/analysis-service/token)
+API=http://127.0.0.1:8766/api/v1/tracemetis
+curl -H "Authorization: Bearer $TOKEN" "$API/profiles"
+curl -H "Authorization: Bearer $TOKEN" --data-binary @session.jsonl \
+  "$API/analyses?profile=default&language=en"          # answers the analysis with its "id"
+curl -H "Authorization: Bearer $TOKEN" "$API/analyses/<id>"
+curl -H "Authorization: Bearer $TOKEN" "$API/analyses/<id>/result"
+```
+
+The service analyzes complete logs. A live log is watched on the computer that writes it.
+
+### The control panel
+
+The address `tracemetis serve` prints opens the control panel, which stores the token in a
+cookie (a page without it asks for the token). Its header shows whether the service runs, and
+**Pause** and **Start** switch it. Its cards show:
+
+- **Service**: API address, version, uptime, whether it listens beyond this computer, analyses
+  by state, how many run at once, upload limit and work directory.
+- **Analysis profiles**: each profile's agents and models. **New** and **Edit** open a form for
+  the name, description, default agent, provider, model and effort, the choices of each stage,
+  the language and the detail cards; **Make default** and **Delete** act on one profile.
+- **Analyses**: state, profile and progress of each analysis, its log, its page to download,
+  and **Stop**, **Resume** and **Delete**.
+- **Service log**: starts, pauses, uploads, finished and failed analyses and refused requests,
+  following new lines while **Follow** is checked. It is also written to
+  `<work>/analysis-service/service.log`.
+
+The panel refreshes every two seconds.
+
+### Analyzing on the service from the web app and the command line
+
+The **Analysis service** card in Settings takes the service's address and access token, tells
+whether it answers, links to its control panel, and lists its profiles to choose the one new
+analyses propose. **New analyses run on** makes the service the default of the start dialog.
+**Use the service of this computer** fills in the address of a `tracemetis serve` running on the
+same computer and work directory; its token is then found by itself
+(`<work>/analysis-service/service.json`). The same settings are `service.url`, `service.token`
+(or `service.tokenEnv`), `service.profile` and `service.default` in `~/.tracemetis/config.json`:
+
+```sh
+tracemetis config service.url http://build-box:8766/api/v1/tracemetis
+printf '%s' "$TOKEN" | tracemetis config set --stdin service.token
+tracemetis config service.default true
+tracemetis service status                 # state and analyses of the service
+tracemetis service profiles               # its profiles
+tracemetis service profiles set fast --agent codex --model gpt-5.5 --effort low
+tracemetis config service.profile fast
+tracemetis analyze codex rollout.jsonl --out /tmp/run --service --profile fast
+```
+
+An analysis started on the service is listed and shown like any other: the web app uploads the
+log, then copies the analysis directory from the service as it grows, so its page, progress,
+replay, detail cards and export work unchanged, and its log follows the service's. Stop,
+Continue, Write detail cards and Delete act on the service; Continue uploads the log again when
+it has grown. `analysis.service.json` in the directory records the service, profile and remote
+ID, so `tracemetis analyze … --resume` and a restarted web app follow the same analysis again.
+`--no-service` runs one analysis here although `service.default` is set. A log uploaded from
+Cursor loses the place of its workspace, which the service cannot read.
+
+### Security of the analysis service
+
+- It listens on `127.0.0.1` unless `--host` names another address, and on loopback rejects
+  requests whose `Host` is not its own address (421).
+- Every API request needs the token in `<work>/analysis-service/token` (mode 0600), compared in
+  constant time; the panel's `?token=` address exchanges it for an `HttpOnly`,
+  `SameSite=Strict` cookie. Requests that change state from a browser must come from its own
+  origin (403).
+- Uploaded logs leave the computer that sends them. On another address than loopback the token
+  and the logs travel unencrypted, so use it only on a trusted network or behind a TLS proxy.
+- A file request is limited to the analysis directory; paths with `..`, separators or links
+  that lead outside are refused.
+
 ## The viewer
 
 ### Layout
@@ -303,7 +451,7 @@ The service is for one person on one computer.
   for an `HttpOnly`, `SameSite=Strict` cookie named after the port; `Authorization: Bearer`
   works for scripts. The token is kept in `<work>/web-token` (mode 0600, as is `service.json`),
   so the printed address and open pages keep working when the service restarts;
-  `tracemetis serve --rotate-token` replaces it. A page whose token the service turns down
+  `tracemetis web --rotate-token` replaces it. A page whose token the service turns down
   (401) says its access expired and asks to open the address from the terminal again, and
   reconnects once that address is open in the browser; a service that does not answer is
   shown as disconnected and retried.

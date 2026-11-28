@@ -17,7 +17,7 @@
 
 [Install](#install) · [How it compares](#how-it-compares) · [Why we built it](#why-we-built-it) · [What it makes](#what-it-makes) · [Verified runs](#verified-on-real-long-horizon-runs) · [Quickstart](#quickstart) · [Models & dials](#models-providers-and-stages) · [How it works](#how-reconstruction-stays-bounded-and-drift-free) · [Architecture](#architecture)
 
-<code>npm run serve -- --open</code>
+<code>npm run web -- --open</code>
 
 <br><br>
 
@@ -50,10 +50,10 @@ Requires **Node.js 24+** and **npm 11+**. Every workspace package builds locally
 git clone https://github.com/AuQWQuA/trace-goal-tree.git
 cd trace-goal-tree
 npm ci
-npm run serve -- --open
+npm run web -- --open
 ```
 
-`serve` builds the workspace, starts the local loopback workbench on `127.0.0.1`, and opens it in your browser. Out of the box, TraceMetis uses your existing **Claude Code**, **Codex**, **Cursor**, **Pi**, **CodeBuddy**, or **Antigravity** login—no config file or separate API key is required to run your first analysis.
+`web` builds the workspace, starts the local loopback workbench on `127.0.0.1`, and opens it in your browser. Out of the box, TraceMetis uses your existing **Claude Code**, **Codex**, **Cursor**, **Pi**, **CodeBuddy**, or **Antigravity** login—no config file or separate API key is required to run your first analysis.
 
 <details>
 <summary><b>Claude Code</b> and <b>Codex</b>: zero-config native authentication</summary>
@@ -110,7 +110,7 @@ TraceMetis copies remote logs into `~/.tracemetis/remote/<host>/` and converts t
 <details>
 <summary><b>Custom gateways and API keys</b> (Anthropic, OpenAI, LiteLLM, OpenRouter)</summary>
 
-Prefer a team gateway or a specific provider instead of a native agent login? Add providers visually in **Settings** (`tracemetis serve`) or from the CLI:
+Prefer a team gateway or a specific provider instead of a native agent login? Add providers visually in **Settings** (`tracemetis web`) or from the CLI:
 
 ```bash
 tracemetis config provider.team.protocol litellm
@@ -171,7 +171,7 @@ TraceMetis reconstructs that missing middle layer from activity theory and hiera
 
 ## What it makes
 
-One browser bundle powers the local service (`tracemetis serve`), the live viewer attached during `tracemetis analyze`, and the standalone file written by `tracemetis export`.
+One browser bundle powers the local web app (`tracemetis web`), the live viewer attached during `tracemetis analyze`, and the standalone file written by `tracemetis export`.
 
 | Surface                         | What it shows                                                                                                                                                                                                                                                  | How you use it                                                                                                                                                                                                                    |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -200,7 +200,7 @@ TraceMetis has been stress-tested across coding and research trajectories spanni
 ### 1. Browse and analyze in the local workbench
 
 ```bash
-npm run serve -- --open
+npm run web -- --open
 ```
 
 1. Click **Scan this computer** on Home. TraceMetis shows the exact directories it will read before scanning; conversion into normalized events and coalesced actions uses **zero model calls and zero uploads**. (Prefer one file? Use **Add session manually** with path completion.)
@@ -235,7 +235,7 @@ npm start -- analyze codex /path/to/rollout.jsonl --out /tmp/live-run --watch
 # Once the agent finishes, settle pending placements and write detail cards
 npm start -- analyze codex /path/to/rollout.jsonl --out /tmp/live-run --resume --finish
 
-# Or let `tracemetis serve` auto-continue a session whenever ≥22 new actions arrive
+# Or let `tracemetis web` auto-continue a session whenever ≥22 new actions arrive
 tracemetis sessions follow <session-id>
 
 # Scan or import logs over SSH (incremental byte-append sync, zero remote install)
@@ -250,6 +250,22 @@ npm start -- export /tmp/proposal-run --out /tmp/proposal-share.html --title "Pr
 tracemetis sessions list --json
 tracemetis trajectory claude-code session.jsonl   # deterministic action extraction (0 tokens)
 ```
+
+### 5. Share one analysis service
+
+`tracemetis serve` runs TraceMetis as an analysis service at `http://127.0.0.1:8766/api/v1/tracemetis`, with a control panel to pause and start it, follow its log, watch its analyses, and edit its **profiles**—named agent, provider, model, and effort choices per stage. Clients upload a session `.jsonl` and poll its status and result:
+
+```bash
+tracemetis serve --open                     # prints the API address, access token, and panel URL
+
+# On a client: point Settings → Analysis service, or the CLI, at it
+tracemetis config service.url http://build-box:8766/api/v1/tracemetis
+printf '%s' "$TOKEN" | tracemetis config set --stdin service.token
+tracemetis service profiles                 # profiles the service offers
+tracemetis analyze codex rollout.jsonl --out /tmp/run --service --profile default
+```
+
+In the web app, the start dialog then offers **This computer** or **Analysis service** with a profile; the analysis page stays the same while its tree is copied from the service as it grows. Using a service sends the raw log to it. See the [web guide](plugins/web/README.md#the-analysis-service) for the API.
 
 ---
 
@@ -358,7 +374,8 @@ Every `tracemetis analyze` run writes an auditable, resumable directory:
 
 ## It's working if…
 
-- `tracemetis serve` binds strictly to `127.0.0.1`, rejects foreign `Host` / `Origin` headers, reads no agent folders before explicit scan consent, and never exposes stored API keys to the browser.
+- `tracemetis web` binds strictly to `127.0.0.1`, rejects foreign `Host` / `Origin` headers, reads no agent folders before explicit scan consent, and never exposes stored API keys to the browser.
+- `tracemetis serve` answers only requests that carry its access token, listens on `127.0.0.1` unless `--host` says otherwise, and serves only files inside its analysis directories.
 - Every committed batch anchors 100% of its actions to an acyclic user-rooted forest with zero dangling IDs or empty shell goals, keeping untouched branches strictly invariant.
 - Unmodified goal nodes preserve both their IDs and their `(Name, Result)` labels across incremental batches, `--watch` check-ins, and `--resume`.
 - Every numerical figure in a generated box title or one-line result appears verbatim in that goal's supporting evidence, and every exported `session.html` opens offline under `default-src 'none'`.

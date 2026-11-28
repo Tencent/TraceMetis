@@ -228,7 +228,7 @@ earlier 8–14 actions) finished with every batch accepted. It exposed these pro
       ones to display, or analyze all of them at once. Before a full analysis, warn
       that token usage may be large and show an estimate. The estimate is a formula
       over the size of the loaded data, such as its character count, and is shown
-      for reference only. (`tracemetis serve`, Sessions page; `tracemetis sessions`.)
+      for reference only. (`tracemetis web`, Sessions page; `tracemetis sessions`.)
 
 ## Web service lists
 

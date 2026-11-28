@@ -160,9 +160,9 @@ export function statusTooltip(
       'span',
       null,
       connection === 'unauthorized'
-        ? 'The service no longer accepts this page’s access token. Open the address that tracemetis serve printed in your terminal again.'
+        ? 'The service no longer accepts this page’s access token. Open the address that tracemetis web printed in your terminal again.'
         : connection === 'offline'
-          ? 'The service may have stopped, or the network is down; run tracemetis serve again.'
+          ? 'The service may have stopped, or the network is down; run tracemetis web again.'
           : !entries
             ? 'This viewer stops when its analysis ends.'
             : status.light === 'warn'

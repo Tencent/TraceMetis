@@ -16,6 +16,8 @@ import {
   type ConfigInput,
   type DiscoverModelsRequest,
   type ServiceEvent,
+  type ServiceProbeRequest,
+  type ServiceSettingInput,
   type StartAnalysesRequest,
   type Theme,
 } from '../shared/protocol.js';
@@ -429,6 +431,14 @@ export async function startWebServer(
           throw new HostError('details must be a boolean');
         if (input.concurrency !== undefined && typeof input.concurrency !== 'number')
           throw new HostError('concurrency must be a number');
+        const service = input.service as { profile?: unknown } | undefined;
+        if (
+          service !== undefined &&
+          (!service ||
+            typeof service !== 'object' ||
+            (service.profile !== undefined && typeof service.profile !== 'string'))
+        )
+          throw new HostError('service must name the profile to use, if any');
         const request: StartAnalysesRequest = {
           sessions: input.sessions as string[],
           ...(input.live !== undefined ? { live: input.live } : {}),
@@ -440,6 +450,9 @@ export async function startWebServer(
             : {}),
           ...(input.details !== undefined ? { details: input.details } : {}),
           ...(input.concurrency !== undefined ? { concurrency: input.concurrency } : {}),
+          ...(service
+            ? { service: service.profile ? { profile: service.profile as string } : {} }
+            : {}),
         };
         return json(res, 202, await host.startAnalyses(request));
       }
@@ -523,6 +536,25 @@ export async function startWebServer(
             ...(Array.isArray(folders) ? { folders: folders as string[] } : {}),
           }),
         );
+      }
+      case 'PUT config/service': {
+        const input = record(await body(req));
+        if (!host.saveServiceSettings)
+          throw new HostError('The analysis service cannot be set here', 501);
+        return json(
+          res,
+          200,
+          await host.saveServiceSettings(input as unknown as ServiceSettingInput),
+        );
+      }
+      case 'POST service/probe': {
+        const input = record((await body(req)) ?? {});
+        if (input.url !== undefined && typeof input.url !== 'string')
+          throw new HostError('url must be an address');
+        if (input.token !== undefined && (!input.token || typeof input.token !== 'object'))
+          throw new HostError('token must describe the access token');
+        if (!host.probeService) throw new HostError('The analysis service is unavailable', 501);
+        return json(res, 200, await host.probeService(input as ServiceProbeRequest));
       }
       case 'POST config/models': {
         const { provider } = record(await body(req));

@@ -13,7 +13,7 @@ export class ApiError extends Error {
 /**
  * How the page reaches the service: `offline` when nothing answers (stopped, or the network is
  * gone); `unauthorized` when it answers but no longer accepts this page's access token, as after
- * `tracemetis serve --rotate-token`.
+ * `tracemetis web --rotate-token`.
  */
 export type Connection = 'open' | 'offline' | 'unauthorized';
 

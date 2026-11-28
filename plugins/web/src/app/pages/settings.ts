@@ -36,6 +36,7 @@ import { FORMAT_LOGOS, logo } from '../logos.js';
 import { helpTip } from '../tooltip.js';
 import { openCleanUp } from './clean-up.js';
 import { providerTiles } from './providers.js';
+import { serviceSettings } from './service-settings.js';
 import { openSources } from './sources.js';
 import { LANGUAGE_OPTIONS } from './start.js';
 
@@ -279,6 +280,24 @@ function preview(draft: Draft, view: ConfigView, theme: Theme): string {
       ]),
     );
   if (input.budgets && Object.keys(input.budgets).length) out.budgets = input.budgets;
+  const service = view.service;
+  if (
+    service &&
+    (service.url ||
+      service.profile ||
+      service.default !== undefined ||
+      service.token.kind !== 'none')
+  )
+    out.service = {
+      ...(service.url ? { url: service.url } : {}),
+      ...(service.token.kind === 'env'
+        ? { token: { env: service.token.name } }
+        : service.token.kind === 'stored'
+          ? { token: '•••••••• (stored in the file)' }
+          : {}),
+      ...(service.profile ? { profile: service.profile } : {}),
+      ...(service.default !== undefined ? { default: service.default } : {}),
+    };
   return JSON.stringify(out, null, 2);
 }
 
@@ -336,6 +355,8 @@ export function openSettings(ctx: AppContext, section?: string) {
   let failure: { draft: string; message: string } | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const providerNames = () => view?.providers.map((p) => p.name) ?? [];
+  /** Saves on its own; kept across renders, so a probe or a typed token is not lost. */
+  let service: ReturnType<typeof serviceSettings> | undefined;
   /** Kept out of the draft, so a discovery never marks it changed. */
   const found = discoveries((name) => {
     const p = view?.providers.find((x) => x.name === name);
@@ -519,6 +540,7 @@ export function openSettings(ctx: AppContext, section?: string) {
     draft = draftOf(next);
     saved = JSON.stringify(draft);
     found.clear();
+    service ??= serviceSettings(ctx, next);
   }
 
   /**
@@ -941,6 +963,7 @@ export function openSettings(ctx: AppContext, section?: string) {
         ),
         agentsHolder,
       ),
+      service?.element,
       h(
         'section',
         { class: 'card', id: 'settings-providers', 'data-nav': 'Providers' },
@@ -1040,6 +1063,7 @@ export function openSettings(ctx: AppContext, section?: string) {
       onClose: () => {
         shown = undefined;
         if (timer) void persist();
+        service?.close();
         off();
         window.removeEventListener('beforeunload', beforeUnload);
         cancelAnimationFrame(frame);

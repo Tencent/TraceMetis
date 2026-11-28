@@ -87,6 +87,24 @@ const heads = {
   pi: piHead,
 } as const satisfies Record<AgentFormat, (path: string, signal: AbortSignal) => unknown>;
 
+/**
+ * The format of a session log and the title its head gives, trying `format` only when it is
+ * given; undefined when the file is no session log of a known agent.
+ */
+export async function detectFormat(
+  path: string,
+  format?: AgentFormat,
+  signal: AbortSignal = new AbortController().signal,
+): Promise<{ format: AgentFormat; title?: string } | undefined> {
+  for (const candidate of format ? [format] : formats) {
+    const head = await heads[candidate](path, signal);
+    if (!head) continue;
+    const title = head.title ?? head.request;
+    return { format: candidate, ...(title ? { title } : {}) };
+  }
+  return undefined;
+}
+
 export interface LibraryOptions {
   readonly workDirectory: string;
   /** Directories to scan per agent instead of each agent's home. */

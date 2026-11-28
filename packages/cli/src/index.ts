@@ -6,8 +6,12 @@ export interface CliOutput {
 const HELP = `TraceMetis — make sense of every agent run.
 
 Usage: tracemetis [--help | --version]
-       tracemetis serve [--port 8765] [--open]
+       tracemetis web [--port 8765] [--open]
          Start the local web app: find sessions, run analyses, watch trees grow, edit settings.
+       tracemetis serve [--port 8766] [--host 127.0.0.1] [--open]
+         Run TraceMetis as an analysis service at /api/v1/tracemetis, with a control panel.
+       tracemetis service status | profiles [...]
+         Ask the analysis service in the settings for its state and analysis configurations.
        tracemetis sessions list | scan | import <file.jsonl> [--format <format>]
        tracemetis config <key> [<value>]
        tracemetis config --help
@@ -15,6 +19,7 @@ Usage: tracemetis [--help | --version]
        tracemetis analyze <format> <trace.jsonl> --out <directory>
          [--agent <agent>] [--model <model>] [--<stage>-agent <agent>] [--<stage>-model <model>]
          [--material <file>] [--resume] [--watch | --finish] [--no-serve]
+         [--service [--profile <name>] | --no-service]
          Run the complete AnyAgent pipeline; see analyze --help for all options.
        tracemetis export <analysis-directory> [--out <page.html>] [--title <title>]
          Write an offline page with the tree, its details and timeline replay.
@@ -50,11 +55,22 @@ export function runCli(
       runAnalysis(args.slice(1), output, {
         announce: (start) =>
           announceAnalysis(start, output, { workDirectory: defaultWorkDirectory(), version }),
+        serviceDefault: true,
       }),
     );
   }
+  if (args[0] === 'web') {
+    return import('./service.js').then(({ runWeb }) => runWeb(args.slice(1), output, version));
+  }
   if (args[0] === 'serve') {
-    return import('./service.js').then(({ runServe }) => runServe(args.slice(1), output, version));
+    return import('./analysis-service.js').then(({ runServe }) =>
+      runServe(args.slice(1), output, version),
+    );
+  }
+  if (args[0] === 'service') {
+    return import('./service-client.js').then(({ runServiceCommand }) =>
+      runServiceCommand(args.slice(1), output),
+    );
   }
   if (args[0] === 'sessions') {
     return import('./commands.js').then(({ runSessions }) => runSessions(args.slice(1), output));

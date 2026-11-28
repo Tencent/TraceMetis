@@ -20,7 +20,7 @@ const RULES: readonly Rule[] = [
     /does not provide an export named|Cannot find module|ERR_MODULE_NOT_FOUND|dynamically imported module/i,
     () => ({
       text: 'TraceMetis could not load one of its own files; it was probably updated while the service kept running.',
-      hint: 'Restart tracemetis serve, then start the analysis again.',
+      hint: 'Restart tracemetis web, then start the analysis again.',
       cause: 'restart needed',
     }),
   ],

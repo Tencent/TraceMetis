@@ -19,6 +19,24 @@ const faviconSvg =
 export const faviconLink = `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(faviconSvg)}">`;
 
 let loaded: Promise<AppAssets> | undefined;
+let panel: Promise<{ readonly script: string; readonly style: string }> | undefined;
+
+/** The analysis service's control panel and the app's stylesheet it shares, read once per process. */
+export function panelAssets(): Promise<{ readonly script: string; readonly style: string }> {
+  panel ??= Promise.all([
+    readFile(new URL('./browser/panel.js', import.meta.url), 'utf8'),
+    readFile(new URL('../assets/app.css', import.meta.url), 'utf8'),
+  ]).then(
+    ([script, style]) => ({ script, style }),
+    (error: unknown) => {
+      panel = undefined;
+      throw new Error(
+        `The control panel bundle is missing; run "npm run build" (${(error as Error).message})`,
+      );
+    },
+  );
+  return panel;
+}
 
 /** The bundled browser app and its stylesheet, read once per process. */
 export function appAssets(): Promise<AppAssets> {

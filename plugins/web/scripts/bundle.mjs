@@ -35,3 +35,10 @@ await build({
   // The `/*!` notices of embedded icons travel with the script into every exported page.
   legalComments: 'eof',
 });
+
+await build({
+  ...common,
+  entryPoints: ['src/panel/main.ts'],
+  outfile: 'dist/browser/panel.js',
+  legalComments: 'eof',
+});

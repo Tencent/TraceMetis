@@ -22,11 +22,23 @@ import {
   type AnalysisData,
   type AnalysisStage,
   type AnalysisSummary,
+  type ServiceBinding,
   type SubagentSummary,
   type Theme,
 } from '@tracemetis/web';
 import { RunReader } from './frames.js';
 import { writeText } from './goal-run.js';
+
+/**
+ * Names the analysis service an analysis runs on, and its ID there once the log is uploaded.
+ * It stays on this computer: the service's files are copied beside it.
+ */
+export const SERVICE_BINDING = 'analysis.service.json';
+
+export interface ServiceBindingFile extends ServiceBinding {
+  /** Size and change time of the log when it was last uploaded. */
+  readonly uploaded?: { readonly size: number; readonly mtimeMs: number };
+}
 
 export const analysisPaths = (directory: string) => ({
   manifest: join(directory, 'analysis.manifest.json'),
@@ -37,6 +49,7 @@ export const analysisPaths = (directory: string) => ({
   presentation: join(directory, 'session.presentation.json'),
   presentationRun: join(directory, 'presentation'),
   page: join(directory, 'session.html'),
+  service: join(directory, SERVICE_BINDING),
 });
 
 interface AgentRecord {
@@ -118,6 +131,8 @@ export interface AnalysisFiles {
   readonly active: boolean;
   readonly page: boolean;
   readonly updatedAt?: string;
+  /** It runs on an analysis service. */
+  readonly service?: ServiceBindingFile;
 }
 
 async function optional<T>(path: string): Promise<T | undefined> {
@@ -143,11 +158,12 @@ export function alive(pid: unknown): boolean {
 
 export async function readAnalysisFiles(directory: string): Promise<AnalysisFiles> {
   const paths = analysisPaths(directory);
-  const [manifest, state, goals, lock] = await Promise.all([
+  const [manifest, state, goals, lock, service] = await Promise.all([
     optional<AnalysisManifest>(paths.manifest),
     optional<AnalysisStatus>(paths.state),
     optional<GoalStatus>(paths.goalState),
     optional<{ pid?: number }>(paths.lock),
+    optional<ServiceBindingFile>(paths.service),
   ]);
   const times = await Promise.all(
     [paths.state, paths.goalState].map((path) =>
@@ -169,6 +185,7 @@ export async function readAnalysisFiles(directory: string): Promise<AnalysisFile
     active: alive(lock?.pid),
     page,
     ...(latest ? { updatedAt: new Date(latest).toISOString() } : {}),
+    ...(typeof service?.url === 'string' ? { service } : {}),
   };
 }
 

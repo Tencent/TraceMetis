@@ -4,11 +4,13 @@ import {
   HostError,
   type AgentModelsRequest,
   type AgentModelsResult,
+  type ApiKeyView,
   type ConfigInput,
   type ConfigIssue,
   type ConfigView,
   type DiscoverModelsRequest,
   type DiscoverModelsResult,
+  type ServiceSettingInput,
 } from '@tracemetis/web';
 import { STAGE_LABELS, resolveAgents } from './agents.js';
 import {
@@ -153,8 +155,17 @@ function issues(config: UserConfig): ConfigIssue[] {
   return result;
 }
 
+/** How an API key or token is set, without revealing a stored one. */
+const keyView = (key: ApiKeySetting | undefined): ApiKeyView =>
+  key === undefined
+    ? { kind: 'none' }
+    : typeof key === 'string'
+      ? { kind: 'stored', hint: hint(key) }
+      : { kind: 'env', name: key.env, present: !!process.env[key.env] };
+
 export async function configView(path: string): Promise<ConfigView> {
   const config = await readConfig(path);
+  const service = config.service ?? {};
   return {
     path,
     exists: await exists(path),
@@ -169,12 +180,7 @@ export async function configView(path: string): Promise<ConfigView> {
       name,
       ...(p.protocol ? { protocol: p.protocol } : {}),
       ...(p.baseURL ? { baseURL: p.baseURL } : {}),
-      apiKey:
-        p.apiKey === undefined
-          ? { kind: 'none' as const }
-          : typeof p.apiKey === 'string'
-            ? { kind: 'stored' as const, hint: hint(p.apiKey) }
-            : { kind: 'env' as const, name: p.apiKey.env, present: !!process.env[p.apiKey.env] },
+      apiKey: keyView(p.apiKey),
     })),
     budgets: Object.fromEntries(
       BUDGETS.flatMap((b) => (config.budgets[b] ? [[b, { ...config.budgets[b] }]] : [])),
@@ -184,9 +190,50 @@ export async function configView(path: string): Promise<ConfigView> {
       ...config.scan,
       ...(config.scan.sources ? { sources: { ...config.scan.sources } } : {}),
     },
+    service: {
+      ...(service.url ? { url: service.url } : {}),
+      token: keyView(service.token),
+      ...(service.profile ? { profile: service.profile } : {}),
+      ...(service.default !== undefined ? { default: service.default } : {}),
+    },
     issues: issues(config),
     options,
   };
+}
+
+/**
+ * Replaces the analysis service settings from their form, keeping a stored token it was asked
+ * to keep; the rest of the file stays.
+ */
+export async function saveServiceView(path: string, input: ServiceSettingInput): Promise<void> {
+  if (!input || typeof input !== 'object') throw new HostError('Expected service settings');
+  await writeConfig(path, (config) => {
+    const old = config.service;
+    delete config.service;
+    if (typeof input.url === 'string' && input.url.trim()) apply(config, 'service.url', input.url);
+    switch (input.token?.kind) {
+      case 'value':
+        apply(config, 'service.token', input.token.value);
+        break;
+      case 'env':
+        apply(config, 'service.tokenEnv', input.token.name);
+        break;
+      case 'keep':
+        if (old?.token !== undefined)
+          (config.service ??= {}).token =
+            typeof old.token === 'string' ? old.token : { env: old.token.env };
+        break;
+      case 'none':
+      case undefined:
+        break;
+      default:
+        throw new HostError('service.token: unknown token setting');
+    }
+    if (input.profile) apply(config, 'service.profile', input.profile);
+    if (input.default !== undefined) apply(config, 'service.default', input.default);
+    if (config.service && !Object.keys(config.service).length) delete config.service;
+    return true;
+  });
 }
 
 const apply = (config: UserConfig, key: string, value: unknown) => {
@@ -241,6 +288,7 @@ export async function saveConfigView(path: string, input: ConfigInput): Promise<
     if (input.language) apply(config, 'language', input.language);
     if (input.details) apply(config, 'details', input.details);
     if (old.theme) config.theme = old.theme;
+    if (old.service) config.service = old.service;
     const providers = new Set<string>();
     for (const provider of input.providers) {
       const name = unique('Provider', providers, provider?.name);

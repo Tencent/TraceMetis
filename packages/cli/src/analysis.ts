@@ -25,6 +25,7 @@ import {
 import { agentIdentity, resolveAgents, serviceBindings } from './agents.js';
 import { runPresentation } from './presentation.js';
 import { readStandards } from './standards.js';
+import { readBinding, runServiceAnalysis } from './service-client.js';
 import { writeJson, writeText } from './goal-run.js';
 import { goalReadOffset, sourceDirectory, writeAnalysisPage } from './analysis-files.js';
 import type { CliOutput } from './index.js';
@@ -40,6 +41,7 @@ const usage = `Usage: tracemetis analyze <${FORMAT_USAGE}> <trace.jsonl> --out <
   [--concurrency 2] [--state-dir <directory>] [--resume] [--retry-output-tokens <limit>]
   [--watch [--poll-ms 1000] | --finish] [--language en|zh] [--no-serve] [--port <port>]
   [--no-details] [--details all|<goal or constraint ID>]... [--resume --details-only]
+  [--service [--profile <name>] | --no-service]
 
 Analyze one completed log through AnyAgent. Each batch of 22–34 actions is labeled with one ops
 call, checked by the program and fixed in the same conversation; the labeler sees recent
@@ -53,7 +55,7 @@ The log is copied first and analyzed as it was. --watch instead follows a log th
 being written and adds batches as it grows; Ctrl+C stops watching and keeps the progress.
 Run --resume --finish once the agent has ended to complete the tree and its detail cards.
 
-While it runs, the tree is shown in the browser: a running "tracemetis serve" lists it, or a
+While it runs, the tree is shown in the browser: a running "tracemetis web" lists it, or a
 temporary viewer starts and prints its address. --no-serve turns this off.
 Each stage (label: group actions into goals, organize, name, present: detail cards) runs on
 the agent, provider, model and thinking effort chosen for it with the --<stage>_ flags, else
@@ -73,6 +75,14 @@ this invocation asks for (all of them without --details), without reading the lo
 analyzing new actions. Cards do not depend on each other: --concurrency of them are written
 at once, the saved "concurrency.details" setting by default, else 2.
 `;
+const serviceUsage = `
+--service runs the analysis on the analysis service in the settings ("tracemetis config
+service.url"): the log is uploaded, the service analyzes it with the agents of its profile
+(--profile, else service.profile, else the service's default) and the output directory receives
+its files as they are written. The saved "service.default" setting makes it the default;
+--no-service analyzes here. Agent, model and tuning flags do not apply there, nor --watch. A
+resume of such an analysis continues it on the service.
+`;
 
 export interface AnalysisStart {
   readonly directory: string;
@@ -91,7 +101,27 @@ export interface AnalysisHost {
    * shows it in the browser. The returned function runs when the analysis ends.
    */
   readonly announce?: (start: AnalysisStart) => Promise<(() => Promise<void>) | undefined>;
+  /** The saved "service.default" setting may send the analysis to the analysis service. */
+  readonly serviceDefault?: boolean;
 }
+
+/** Flags that choose how this computer analyzes; the service's profile decides them there. */
+const LOCAL_FLAGS = [
+  ...Object.keys({ ...agentFlags, ...stageFlags('present') }),
+  'material',
+  'standards-dir',
+  'rounds',
+  'no-reorg',
+  'compact-window',
+  'batch-min',
+  'batch-max',
+  'concurrency',
+  'state-dir',
+  'retry-output-tokens',
+  'watch',
+  'finish',
+  'poll-ms',
+].map((name) => '--' + name);
 /** The blocks an analysis writes detail cards for: every one, or these goal and constraint IDs. */
 type DetailTargets = 'all' | readonly string[];
 
@@ -304,12 +334,15 @@ export async function runAnalysis(
           details: { type: 'string', multiple: true },
           'no-details': { type: 'boolean' },
           'details-only': { type: 'boolean' },
+          service: { type: 'boolean' },
+          'no-service': { type: 'boolean' },
+          profile: { type: 'string' },
         },
       }),
       v = parsed.values,
       [format, file] = parsed.positionals;
     if (v.help) {
-      output.stdout(usage);
+      output.stdout(usage + serviceUsage);
       return 0;
     }
     const port = v.port === undefined ? undefined : Number(v.port);
@@ -323,10 +356,56 @@ export async function runAnalysis(
       (v['poll-ms'] !== undefined && !v.watch) ||
       (port !== undefined && (!Number.isSafeInteger(port) || port < 0 || port > 65535)) ||
       v.details?.some((id) => !/^[^\s\0]+$/u.test(id)) ||
-      (v['details-only'] && (!v.resume || v.watch || v.finish))
+      (v['details-only'] && (!v.resume || v.watch || v.finish)) ||
+      (v['no-service'] && (v.service || v.profile !== undefined)) ||
+      v.profile === ''
     ) {
       output.stderr(usage);
       return 2;
+    }
+    const binding = v.resume ? await readBinding(resolve(v.out)) : undefined;
+    if (binding && v['no-service'])
+      throw new Error('This analysis runs on the analysis service; resume it without --no-service');
+    const settings = host.configuration ?? (await readConfig());
+    if (
+      !v['no-service'] &&
+      (v.service ||
+        v.profile !== undefined ||
+        binding ||
+        (host.serviceDefault && settings.service?.default === true))
+    ) {
+      const local = LOCAL_FLAGS.filter((flag) =>
+        args.some((arg) => arg === flag || arg.startsWith(flag + '=')),
+      );
+      if (local.length)
+        throw new Error(
+          `${local.join(', ')} ${local.length > 1 ? 'do' : 'does'} not apply on the analysis service, whose profile chooses the agents; pass --no-service to analyze here`,
+        );
+      return await runServiceAnalysis(
+        {
+          format: format as AgentFormat,
+          file,
+          out: v.out,
+          resume: !!v.resume,
+          detailsOnly: !!v['details-only'],
+          details: v.details ?? [],
+          noDetails: !!v['no-details'],
+          ...(v.language ? { language: v.language as Language } : {}),
+          ...(v.profile ? { profile: v.profile } : {}),
+          announce: async (directory) =>
+            host.announce?.({
+              directory,
+              format: format as AgentFormat,
+              source: resolve(file),
+              mode: 'complete',
+              serve: !v['no-serve'],
+              ...(port !== undefined ? { port } : {}),
+            }),
+        },
+        settings,
+        output,
+        signal,
+      );
     }
     if (v['no-details'] && v.resume)
       throw new Error(
@@ -346,7 +425,7 @@ export async function runAnalysis(
         'This analysis follows a live log; resume it with --watch, or with --finish once the agent has ended',
       );
     signal.throwIfAborted();
-    const config = host.configuration ?? (await readConfig());
+    const config = settings;
     // A resumed analysis keeps its language.
     const language: Language =
       (v.language as Language | undefined) ?? savedManifest?.language ?? config.language ?? 'en';

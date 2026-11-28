@@ -132,6 +132,43 @@ export type DetailsSetting = (typeof DETAILS)[number];
 export const THEMES = ['auto', 'light', 'dark'] as const;
 export type Theme = (typeof THEMES)[number];
 
+/**
+ * An analysis service ("tracemetis serve") that runs analyses instead of this computer: its API
+ * address, access token, the profile new analyses propose and whether they use it by default.
+ */
+export type ServiceSetting = {
+  url?: string;
+  token?: ApiKeySetting;
+  profile?: string;
+  default?: boolean;
+};
+const serviceFields = ['url', 'token', 'tokenEnv', 'profile', 'default'] as const;
+type ServiceField = (typeof serviceFields)[number];
+
+/** Where the API lives when an address names only the service's origin. */
+const SERVICE_API_PATH = '/api/v1/tracemetis';
+
+/**
+ * The API address of an analysis service as typed: an HTTP(S) address without credentials,
+ * query or fragment. A bare origin gets the API's path; a trailing slash goes.
+ */
+export function normalizeServiceUrl(value: string): string {
+  const url = URL.parse(value.trim());
+  if (
+    !url ||
+    !['https:', 'http:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw new Error(
+      'service.url must be an HTTP(S) address without credentials, query or fragment',
+    );
+  const path = url.pathname.replace(/\/+$/, '');
+  return url.origin + (path || SERVICE_API_PATH);
+}
+
 export type UserConfig = {
   /** What the web service's start dialog proposes: the last start's choices (default) or these settings. */
   prefill?: Prefill;
@@ -146,6 +183,7 @@ export type UserConfig = {
   budgets: Partial<Record<BudgetName, BudgetSetting>>;
   concurrency: ConcurrencySetting;
   scan: ScanSetting;
+  service?: ServiceSetting;
 };
 
 export const emptyConfig = (): UserConfig => ({
@@ -190,8 +228,15 @@ Keys: prefill                               ${PREFILLS.join('|')}: what the web 
       scan.moreActionsThan                  sessions with no more actions are not listed (default ${DEFAULT_SCAN.moreActionsThan})
       scan.agents                           agents a scan reads, comma-separated: ${SCAN_AGENTS.join(',')} (default all)
       scan.sources.<agent>                  folders a scan reads for the agent instead of its own, separated by "${delimiter}"
+      service.url                           address of an analysis service ("tracemetis serve"), such as
+                                            http://127.0.0.1:8766/api/v1/tracemetis
+      service.{token,tokenEnv}              its access token, or the environment variable holding it; unset uses
+                                            the token of a service of this computer at that address
+      service.profile                       the service's analysis profile new analyses propose (default: the service's)
+      service.default                       true|false: new analyses run on the service unless told otherwise
 File: ~/.tracemetis/config.json
-List masks API keys. An explicit get prints the selected value.
+List masks API keys and the service token. An explicit get prints the selected value.
+"tracemetis service profiles" lists the profiles of the service; "tracemetis service --help" edits them.
 `;
 
 type Path =
@@ -209,7 +254,8 @@ type Path =
   | { readonly kind: 'budget'; readonly name: BudgetName; readonly field: BudgetField }
   | { readonly kind: 'concurrency'; readonly name: ConcurrencyName }
   | { readonly kind: 'scan'; readonly name: ScanField }
-  | { readonly kind: 'source'; readonly agent: ScanAgent };
+  | { readonly kind: 'source'; readonly agent: ScanAgent }
+  | { readonly kind: 'service'; readonly field: ServiceField };
 
 const pick = <T extends string>(list: readonly T[], value: string | undefined) =>
   list.find((f) => f.toLowerCase() === value?.toLowerCase());
@@ -232,6 +278,10 @@ function keyPath(key: string): Path {
   if (parts.length === 2 && section === 'scan') {
     const name = pick(SCAN_FIELDS, parts[1]);
     if (name) return { kind: 'scan', name };
+  }
+  if (parts.length === 2 && section === 'service') {
+    const field = pick(serviceFields, parts[1]);
+    if (field) return { kind: 'service', field };
   }
   if (parts.length === 3) {
     const [, name, last] = parts as [string, string, string];
@@ -271,9 +321,11 @@ const label = (path: Path) =>
         ? `stage.${path.stage}.${path.field}`
         : path.kind === 'source'
           ? `scan.sources.${path.agent}`
-          : path.kind === 'concurrency' || path.kind === 'scan'
-            ? `${path.kind}.${path.name}`
-            : `${path.kind}.${path.name}.${path.field}`;
+          : path.kind === 'service'
+            ? `service.${path.field}`
+            : path.kind === 'concurrency' || path.kind === 'scan'
+              ? `${path.kind}.${path.name}`
+              : `${path.kind}.${path.name}.${path.field}`;
 
 function check(path: Path, value: unknown): asserts value is string {
   const key = label(path);
@@ -403,7 +455,39 @@ function sourceFolders(path: Path & { kind: 'source' }, value: unknown): string[
   return folders;
 }
 
+function setService(config: UserConfig, path: Path & { kind: 'service' }, value: unknown) {
+  const service = (config.service ??= {});
+  if (path.field === 'default') {
+    const on = value === 'true' ? true : value === 'false' ? false : value;
+    if (typeof on !== 'boolean') throw new Error('service.default must be true or false');
+    service.default = on;
+    return;
+  }
+  check(path, value);
+  const text = value.trim();
+  switch (path.field) {
+    case 'url':
+      service.url = normalizeServiceUrl(text);
+      return;
+    case 'token':
+      service.token = text;
+      return;
+    case 'tokenEnv':
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(text))
+        throw new Error('Invalid environment variable name');
+      service.token = { env: text };
+      return;
+    case 'profile':
+      if (!CONFIG_NAME.test(text)) throw new Error('Invalid profile name');
+      service.profile = text;
+  }
+}
+
 function setPath(config: UserConfig, path: Path, value: unknown) {
+  if (path.kind === 'service') {
+    setService(config, path, value);
+    return;
+  }
   if (path.kind === 'source') {
     (config.scan.sources ??= {})[path.agent] = sourceFolders(path, value);
     return;
@@ -506,6 +590,17 @@ function unsetPath(config: UserConfig, path: Path): boolean {
       const sources = config.scan.sources;
       if (!sources || !drop(sources, path.agent)) return false;
       if (!Object.keys(sources).length) delete config.scan.sources;
+      return true;
+    }
+    case 'service': {
+      const service = config.service;
+      if (!service) return false;
+      if (path.field === 'token' || path.field === 'tokenEnv') {
+        if (service.token === undefined) return false;
+        if ((typeof service.token === 'object') !== (path.field === 'tokenEnv')) return false;
+        delete service.token;
+      } else if (!drop(service, path.field)) return false;
+      if (!Object.keys(service).length) delete config.service;
       return true;
     }
   }
@@ -615,6 +710,18 @@ export async function readConfig(path = defaultConfigPath()): Promise<UserConfig
             setPath(config, keyPath('scan.' + name), value);
           }
           break;
+        case 'service':
+          if (!object(v)) throw fail('service');
+          for (const [field, value] of Object.entries(v)) {
+            if (field === 'token' && object(value)) {
+              if (Object.keys(value).length !== 1 || !Object.hasOwn(value, 'env'))
+                throw fail('service token');
+              setPath(config, keyPath('service.tokenEnv'), value.env);
+            } else if (['url', 'token', 'profile', 'default'].includes(field))
+              setPath(config, keyPath('service.' + field), value);
+            else throw fail('service field ' + field);
+          }
+          break;
         default:
           throw new Error('Unknown top-level key in ' + path);
       }
@@ -651,6 +758,14 @@ export function serializeConfig(config: UserConfig): Record<string, unknown> {
   if (sources.length)
     scan.sources = Object.fromEntries(sources.map((a) => [a, config.scan.sources![a]]));
   if (Object.keys(scan).length) out.scan = scan;
+  const service = config.service;
+  if (service && Object.keys(service).length)
+    out.service = {
+      ...(service.url ? { url: service.url } : {}),
+      ...(service.token !== undefined ? { token: service.token } : {}),
+      ...(service.profile ? { profile: service.profile } : {}),
+      ...(service.default !== undefined ? { default: service.default } : {}),
+    };
   return out;
 }
 
@@ -690,6 +805,12 @@ function entries(config: UserConfig) {
     const folders = config.scan.sources?.[agent];
     if (folders) result.set('scan.sources.' + agent, folders.join(delimiter));
   }
+  const service = config.service;
+  if (service?.url) result.set('service.url', service.url);
+  if (typeof service?.token === 'string') result.set('service.token', service.token);
+  else if (service?.token) result.set('service.tokenEnv', service.token.env);
+  if (service?.profile) result.set('service.profile', service.profile);
+  if (service?.default !== undefined) result.set('service.default', String(service.default));
   return result;
 }
 
@@ -774,7 +895,12 @@ export async function runConfig(input: readonly string[], output: CliOutput): Pr
     if (action === 'list') {
       const all = entries(await readConfig());
       for (const key of [...all.keys()].sort())
-        output.stdout(key + '=' + (key.endsWith('.apiKey') ? '[redacted]' : all.get(key)) + '\n');
+        output.stdout(
+          key +
+            '=' +
+            (key.endsWith('.apiKey') || key === 'service.token' ? '[redacted]' : all.get(key)) +
+            '\n',
+        );
       return 0;
     }
     const key = args[0]!;

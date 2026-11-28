@@ -7,7 +7,7 @@ test('the web app explains the errors analyses stop with', () => {
     "The requested module './agents.js' does not provide an export named 'agentIdentity'",
   );
   assert.match(stale.text, /could not load one of its own files/);
-  assert.match(stale.hint!, /Restart tracemetis serve/);
+  assert.match(stale.hint!, /Restart tracemetis web/);
   assert.equal(stale.cause, 'restart needed');
 
   // The form earlier versions wrote, without a cause.

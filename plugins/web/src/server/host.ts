@@ -24,6 +24,9 @@ import type {
   ScanSourcesRequest,
   ServiceEvent,
   ServiceState,
+  ServiceProbe,
+  ServiceProbeRequest,
+  ServiceSettingInput,
   SessionActions,
   SessionEntry,
   SshTarget,
@@ -35,7 +38,7 @@ import type {
 export class HostError extends Error {
   constructor(
     message: string,
-    readonly status: 400 | 403 | 404 | 409 | 501 = 400,
+    readonly status: 400 | 403 | 404 | 409 | 413 | 501 | 503 = 400,
   ) {
     super(message);
     this.name = 'HostError';
@@ -105,6 +108,10 @@ export interface WebHost {
   saveConfig(input: ConfigInput): Promise<ConfigView>;
   /** Saves the folders a scan reads for one agent, or goes back to the agent's own. */
   setScanSources?(request: ScanSourcesRequest): Promise<ServiceState>;
+  /** Saves the analysis service new analyses may run on; other settings stay. */
+  saveServiceSettings?(input: ServiceSettingInput): Promise<ConfigView>;
+  /** Asks the analysis service for its state and profiles; fails when it does not answer. */
+  probeService?(request: ServiceProbeRequest): Promise<ServiceProbe>;
   /** Asks a provider which models it serves; fails when it does not list them. */
   discoverModels(request: DiscoverModelsRequest): Promise<DiscoverModelsResult>;
   /** Asks an agent which models its own login offers; no turn runs. */

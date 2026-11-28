@@ -14,6 +14,7 @@ import { explainError } from '../errors.js';
 import { iconic } from '../icons.js';
 import { helpTip } from '../tooltip.js';
 import { agentPicker, prefilled } from './agent-picker.js';
+import { serviceChoice } from './service-settings.js';
 
 const ACTIVE_MS = 10 * 60 * 1000;
 
@@ -298,19 +299,76 @@ function chooseAgents(
   let testing = false;
   /** The choices the shown results are for. */
   let tested: string | undefined;
+  let service: ReturnType<typeof serviceChoice> | undefined;
+  const serviceHolder = h('div');
+  const serviceSection = h(
+    'section',
+    { class: 'start-section', hidden: true },
+    h(
+      'div',
+      { class: 'start-head' },
+      h('h3', null, 'Where to analyze'),
+      h('span', { class: 'muted' }, 'This computer’s agents, or the analysis service in Settings'),
+      h('span', { class: 'grow' }),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'link',
+          title: 'Opens Settings over this dialog at the analysis service',
+          onclick: () => ctx.openSettings('settings-service'),
+        },
+        'Service settings',
+      ),
+    ),
+    serviceHolder,
+  );
+  const engineSection = h(
+    'section',
+    { class: 'start-section' },
+    h(
+      'div',
+      { class: 'start-head' },
+      h('h3', null, 'Analysis engine'),
+      prefill,
+      h('span', { class: 'grow' }),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'link',
+          title: 'Opens Settings over this dialog; saved providers and models show up here',
+          onclick: () => ctx.openSettings('settings-providers'),
+        },
+        'Manage providers',
+      ),
+    ),
+    agents,
+  );
   const checked = () => {
-    const problem = picker?.problem();
+    const remote = !!service?.remote();
+    const problem = remote ? service!.problem() : picker?.problem();
+    engineSection.hidden = remote;
+    test.hidden = remote;
+    if (remote) testSection.hidden = true;
     start.disabled = !picker || !!problem;
     start.title =
       problem ??
-      (live
-        ? 'Start building the tree now and keep adding to it while the agent works'
-        : 'Start the analysis with these agents; it runs in the background');
+      (remote
+        ? 'Send the session to the analysis service and analyze it there; the tree shows here as it grows'
+        : live
+          ? 'Start building the tree now and keep adding to it while the agent works'
+          : 'Start the analysis with these agents; it runs in the background');
     test.disabled = !picker || !!problem || testing;
     test.title = problem ?? testTitle;
     stale.hidden = !picker || tested === undefined || tested === JSON.stringify(picker.value());
   };
   const show = (view: ConfigView) => {
+    if (!service && view.service?.url) {
+      service = serviceChoice(view, live, checked);
+      serviceHolder.replaceChildren(service.element);
+      serviceSection.hidden = false;
+    }
     if (!picker) {
       picker = agentPicker(prefilled(view), checked);
       agents.replaceChildren(picker.element);
@@ -363,28 +421,8 @@ function chooseAgents(
             ),
           chosen.length > 12 && h('li', { class: 'muted' }, `and ${chosen.length - 12} more`),
         ),
-      h(
-        'section',
-        { class: 'start-section' },
-        h(
-          'div',
-          { class: 'start-head' },
-          h('h3', null, 'Analysis engine'),
-          prefill,
-          h('span', { class: 'grow' }),
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'link',
-              title: 'Opens Settings over this dialog; saved providers and models show up here',
-              onclick: () => ctx.openSettings('settings-providers'),
-            },
-            'Manage providers',
-          ),
-        ),
-        agents,
-      ),
+      serviceSection,
+      engineSection,
       h(
         'section',
         { class: 'start-section' },
@@ -470,13 +508,15 @@ function chooseAgents(
   start.addEventListener('click', async () => {
     if (!picker) return;
     start.disabled = true;
+    const remote = !!service?.remote();
+    const profile = service?.profile();
     try {
       const started = await api.post<AnalysisSummary[]>('/api/analyses', {
         sessions: chosen.map((s) => s.id),
         ...(live ? { live: true } : {}),
         ...(language ? { language } : {}),
         details: detailsBox.checked,
-        agents: picker.value(),
+        ...(remote ? { service: profile ? { profile } : {} } : { agents: picker.value() }),
         ...(options.concurrency ? { concurrency: options.concurrency } : {}),
       });
       dialog.close();

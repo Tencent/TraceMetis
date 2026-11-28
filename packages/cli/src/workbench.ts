@@ -44,6 +44,10 @@ import {
   type PathCompletion,
   type ScanProgress,
   type ScanSourcesRequest,
+  type ServiceBinding,
+  type ServiceProbe,
+  type ServiceProbeRequest,
+  type ServiceSettingInput,
   type ServiceState,
   type SessionActions,
   type SessionEntry,
@@ -87,6 +91,7 @@ import {
   discoverAgentModels,
   discoverModels,
   saveConfigView,
+  saveServiceView,
   type AgentModelLister,
 } from './config-editor.js';
 import {
@@ -101,6 +106,8 @@ import { RunReader } from './frames.js';
 import { writeJson } from './goal-run.js';
 import type { CliOutput } from './index.js';
 import { SessionLibrary, blocked, type LibraryOptions } from './library.js';
+import { ServiceClient, runRemote, serviceTarget, writeBinding } from './service-client.js';
+import { localService } from './service-file.js';
 import { convertTrajectory } from './trajectory.js';
 
 export type AnalysisRunner = (
@@ -113,8 +120,11 @@ export interface WorkbenchOptions {
   readonly workDirectory: string;
   readonly configPath: string;
   readonly version: string;
-  /** A viewer shows the analyses a command runs; it has no library and starts nothing. */
-  readonly mode: 'service' | 'viewer';
+  /**
+   * A viewer shows the analyses a command runs; it has no library and starts nothing. `api`
+   * runs the analyses of the analysis service: logs it is given, without a library.
+   */
+  readonly mode: 'service' | 'viewer' | 'api';
   readonly roots?: LibraryOptions['roots'];
   readonly ssh?: LibraryOptions['ssh'];
   readonly pollMs?: number;
@@ -202,6 +212,11 @@ function overridesOf(config: UserConfig, choices: AgentChoices): AgentOverrides 
   return overrides;
 }
 
+/** Checks agent choices against the configuration as a start does; a HostError says why not. */
+export function checkAgentChoices(config: UserConfig, choices: AgentChoices): void {
+  overridesOf(config, choices);
+}
+
 /** Flags of `tracemetis analyze` for choices made in the start dialog. */
 function agentArgs(config: UserConfig, choices: AgentChoices | undefined): string[] {
   if (choices === undefined) return [];
@@ -219,6 +234,10 @@ interface Job {
   readonly id: string;
   readonly args: readonly string[];
   readonly live: boolean;
+  /** It runs on the analysis service, so no local limit holds it back. */
+  readonly remote: boolean;
+  /** It only follows what runs on the analysis service, as after a restart of this app. */
+  readonly attach: boolean;
   /** It only writes detail cards of a finished tree; more can be asked for meanwhile. */
   readonly details: boolean;
   /** Complete analyses that may run while this one starts, when its batch chose a number. */
@@ -310,6 +329,7 @@ export class Workbench implements WebHost {
   private following: Promise<void> | undefined;
   private listTimer: NodeJS.Timeout | undefined;
   private closed = false;
+  private held = false;
   /** Aborted on close, which stops connectivity tests. */
   private readonly lifetime = new AbortController();
   private focus: string | undefined;
@@ -353,10 +373,12 @@ export class Workbench implements WebHost {
         scope: async () => scanOf(await readConfig(options.configPath)),
         onChange: (change) => workbench.libraryChanged(change),
       });
-      workbench.limitFrom(await readConfig(options.configPath).catch(() => undefined));
     }
+    if (options.mode !== 'viewer')
+      workbench.limitFrom(await readConfig(options.configPath).catch(() => undefined));
     await mkdir(workbench.registry, { recursive: true, mode: 0o700 });
-    if (workbench.library) await workbench.loadRegistry();
+    if (options.mode !== 'viewer') await workbench.loadRegistry();
+    if (options.mode === 'service') workbench.reattach();
     workbench.timer = setInterval(() => void workbench.poll(), options.pollMs ?? 500);
     workbench.timer.unref();
     if (workbench.library && options.health) {
@@ -431,7 +453,7 @@ export class Workbench implements WebHost {
   async state(): Promise<ServiceState> {
     return {
       version: this.options.version,
-      mode: this.options.mode,
+      mode: this.options.mode === 'viewer' ? 'viewer' : 'service',
       workDirectory: this.options.workDirectory,
       consent: this.library?.consent ?? { decided: true, granted: false },
       scan: this.library?.scanProgress ?? {
@@ -786,7 +808,12 @@ export class Workbench implements WebHost {
 
   async config(): Promise<ConfigView> {
     this.requireLibrary();
-    const view = await configView(this.options.configPath);
+    const found = await configView(this.options.configPath);
+    const local = await localService(this.options.workDirectory);
+    const view: ConfigView =
+      local && found.service
+        ? { ...found, service: { ...found.service, local: { url: local.url } } }
+        : found;
     const last = await readFile(this.lastUsedPath, 'utf8').then(
       (text) => JSON.parse(text) as AgentChoices,
       () => undefined,
@@ -989,6 +1016,15 @@ export class Workbench implements WebHost {
         : {}),
       ...(record.parentAnalysis ? { parentAnalysis: record.parentAnalysis } : {}),
       ...(record.subagentId ? { subagentId: record.subagentId } : {}),
+      ...(files?.service
+        ? {
+            service: {
+              url: files.service.url,
+              ...(files.service.profile ? { profile: files.service.profile } : {}),
+              ...(files.service.id ? { id: files.service.id } : {}),
+            },
+          }
+        : {}),
     };
   }
 
@@ -1145,7 +1181,10 @@ export class Workbench implements WebHost {
       throw new HostError(`concurrency must be a whole number from 1 to ${most}`);
     const config = await readConfig(this.options.configPath);
     this.limitFrom(config);
-    const chosen = agentArgs(config, request.agents);
+    const remote = request.service
+      ? await this.serviceFor(config, request.service, live)
+      : undefined;
+    const chosen = remote ? [] : agentArgs(config, request.agents);
     const language = request.language ?? config.language ?? 'en';
     const details: DetailsSetting = (request.details ?? config.details === 'all') ? 'all' : 'none';
     const started: AnalysisSummary[] = [];
@@ -1153,6 +1192,10 @@ export class Workbench implements WebHost {
       const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '');
       const name = `${stamp}-${slug(entry.title ?? traceName(entry.path))}-${randomBytes(2).toString('hex')}`;
       const directory = join(this.options.workDirectory, 'analyses', name);
+      if (remote) {
+        await mkdir(directory, { recursive: true });
+        await writeBinding(directory, remote);
+      }
       const record: AnalysisRecord = {
         id: analysisId(directory),
         directory,
@@ -1171,11 +1214,136 @@ export class Workbench implements WebHost {
       await library.linkAnalysis(entry.id, record.id);
       const t = await this.track(record);
       this.enqueue(t, this.arguments(t, live ? 'watch' : 'start'), limit);
-      started.push(t.summary!);
+      t.summary = this.summarize(t);
+      started.push(t.summary);
     }
-    if (request.agents) await writeJson(this.lastUsedPath, request.agents);
+    if (request.agents && !remote) await writeJson(this.lastUsedPath, request.agents);
     this.analysesChanged();
     return started;
+  }
+
+  /** The service and profile analyses start on, once the service answers and offers it. */
+  private async serviceFor(
+    config: UserConfig,
+    choice: NonNullable<StartAnalysesRequest['service']>,
+    live: boolean,
+  ): Promise<ServiceBinding> {
+    if (
+      typeof choice !== 'object' ||
+      (choice.profile !== undefined && typeof choice.profile !== 'string')
+    )
+      throw new HostError('service must name the profile to use, if any');
+    if (live)
+      throw new HostError(
+        'The analysis service analyzes complete logs; watch running sessions on this computer',
+        409,
+      );
+    const client = await this.client(config);
+    const profiles = await client.profiles().catch((error: unknown) => {
+      throw new HostError(error instanceof Error ? error.message : String(error), 409);
+    });
+    const profile = choice.profile ?? config.service?.profile ?? profiles.default;
+    if (!profiles.profiles.some((p) => p.name === profile))
+      throw new HostError(`The analysis service offers no profile named ${profile}`, 404);
+    return { url: client.url, profile };
+  }
+
+  /** A client of the analysis service in the settings, or at `url` with `token`. */
+  private async client(config: UserConfig, url?: string, token?: string): Promise<ServiceClient> {
+    try {
+      return new ServiceClient(await serviceTarget(config, this.options.workDirectory, url, token));
+    } catch (error) {
+      throw new HostError((error as Error).message);
+    }
+  }
+
+  async saveServiceSettings(input: ServiceSettingInput): Promise<ConfigView> {
+    this.requireLibrary();
+    await saveServiceView(this.options.configPath, input);
+    this.emit({ type: 'config' });
+    return this.config();
+  }
+
+  /** Asks the analysis service for its state and profiles, as the form shows it or as saved. */
+  async probeService(request: ServiceProbeRequest = {}): Promise<ServiceProbe> {
+    this.requireLibrary();
+    const config = await readConfig(this.options.configPath);
+    const url = request.url?.trim() || undefined;
+    let token: string | undefined;
+    switch (request.token?.kind) {
+      case 'value':
+        token = request.token.value.trim() || undefined;
+        break;
+      case 'env':
+        token = process.env[request.token.name];
+        if (!token)
+          throw new HostError(`The environment variable ${request.token.name} is not set`);
+        break;
+      case 'none':
+        // An empty token still lets a service of this computer lend its own.
+        token = undefined;
+        break;
+    }
+    const scratch: UserConfig = { ...config };
+    if (request.token?.kind === 'none' && config.service) {
+      scratch.service = { ...config.service };
+      delete scratch.service.token;
+    }
+    const client = await this.client(scratch, url, token);
+    try {
+      const [info, profiles] = await Promise.all([client.info(), client.profiles()]);
+      return { url: client.url, panel: client.panel, info, profiles };
+    } catch (error) {
+      throw new HostError(error instanceof Error ? error.message : String(error), 409);
+    }
+  }
+
+  /**
+   * Starts a complete analysis of a log that is no library session, as the analysis service
+   * does with an upload; it waits while others run or the queue is held.
+   */
+  async startFile(request: {
+    readonly format: AgentFormat;
+    readonly source: string;
+    readonly title: string;
+    readonly agents?: AgentChoices;
+    readonly language: Language;
+    readonly details: DetailsSetting;
+  }): Promise<AnalysisSummary> {
+    if (this.options.mode === 'viewer')
+      throw new HostError('This temporary viewer only shows the running analysis.', 501);
+    const config = await readConfig(this.options.configPath);
+    this.limitFrom(config);
+    const chosen = agentArgs(config, request.agents);
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '');
+    const name = `${stamp}-${slug(request.title)}-${randomBytes(2).toString('hex')}`;
+    const directory = join(this.options.workDirectory, 'analyses', name);
+    const record: AnalysisRecord = {
+      id: analysisId(directory),
+      directory,
+      mode: 'complete',
+      format: request.format,
+      source: request.source,
+      title: request.title,
+      createdAt: new Date().toISOString(),
+      origin: 'service',
+      ...(chosen.length ? { agentArgs: chosen } : {}),
+      language: request.language,
+      details: request.details,
+    };
+    await this.saveRecord(record);
+    const t = await this.track(record);
+    this.enqueue(t, this.arguments(t, 'start'));
+    t.summary = this.summarize(t);
+    this.analysesChanged();
+    return t.summary;
+  }
+
+  /** The analysis as its files say now. */
+  async summary(id: string): Promise<AnalysisSummary> {
+    const t = this.get(id);
+    await this.refresh(t);
+    return t.summary!;
   }
 
   async attach(directory: string): Promise<AnalysisSummary> {
@@ -1300,11 +1468,13 @@ export class Workbench implements WebHost {
     return [...args, ...resume, ...extra, ...(live ? ['--watch'] : [])];
   }
 
-  private enqueue(t: Tracked, args: readonly string[], limit?: number) {
+  private enqueue(t: Tracked, args: readonly string[], limit?: number, attach = false) {
     const job: Job = {
       id: t.record.id,
       args,
       live: args.includes('--watch'),
+      remote: !!t.files?.service,
+      attach,
       details: args.includes('--details-only'),
       ...(limit === undefined ? {} : { limit }),
       controller: new AbortController(),
@@ -1315,6 +1485,27 @@ export class Workbench implements WebHost {
     this.pump();
   }
 
+  /**
+   * Follows again the analyses an earlier run of this app left on the analysis service, which
+   * may have gone on there; none is started or resumed.
+   */
+  private reattach() {
+    for (const t of this.tracked.values()) {
+      const { files, record } = t;
+      if (!files?.service?.id || files.active || this.jobs.has(record.id)) continue;
+      const status = files.state?.status;
+      const unfinished = files.manifest
+        ? status === 'running' || status === 'watching'
+        : !record.error;
+      if (!unfinished) continue;
+      try {
+        this.enqueue(t, this.arguments(t, files.manifest ? 'resume' : 'start'), undefined, true);
+      } catch {
+        // Without its source log it cannot be followed; it shows as stopped.
+      }
+    }
+  }
+
   /** A raised limit starts queued analyses at once. */
   private limitFrom(config: UserConfig | undefined) {
     if (!config) return;
@@ -1322,13 +1513,19 @@ export class Workbench implements WebHost {
     this.pump();
   }
 
+  /** While held, analyses that wait do not start; those running go on. */
+  hold(held: boolean): void {
+    this.held = held;
+    this.pump();
+  }
+
   private pump() {
-    if (this.closed) return;
+    if (this.closed || this.held) return;
     const busy = () =>
-      [...this.jobs.values()].filter((j) => j.state === 'running' && !j.live).length;
+      [...this.jobs.values()].filter((j) => j.state === 'running' && !j.live && !j.remote).length;
     for (let i = 0; i < this.queue.length;) {
       const job = this.queue[i]!;
-      if (!job.live && busy() >= (job.limit ?? this.analysisLimit)) {
+      if (!job.live && !job.remote && busy() >= (job.limit ?? this.analysisLimit)) {
         i++;
         continue;
       }
@@ -1345,9 +1542,11 @@ export class Workbench implements WebHost {
       stdout: (s) => this.append(t, s),
       stderr: (s) => this.append(t, s),
     };
-    const run =
-      this.options.runAnalysis ??
-      ((args, out, host) => import('./analysis.js').then((m) => m.runAnalysis(args, out, host)));
+    const binding = t.files?.service;
+    const run: AnalysisRunner = binding
+      ? (_args, out, host) => this.runRemote(t, binding, job, out, host.signal)
+      : (this.options.runAnalysis ??
+        ((args, out, host) => import('./analysis.js').then((m) => m.runAnalysis(args, out, host))));
     delete t.lastError;
     const task = (async () => {
       let code = 1;
@@ -1383,6 +1582,57 @@ export class Workbench implements WebHost {
     void this.changed(t).catch(() => {});
   }
 
+  /**
+   * Runs a job of an analysis on the analysis service it names: the service runs it, and its
+   * files are copied to the analysis directory, where the pages read them as from a local run.
+   * Closing this app leaves the analysis running there; the next start follows it again.
+   */
+  private async runRemote(
+    t: Tracked,
+    binding: ServiceBinding,
+    job: Job,
+    output: CliOutput,
+    signal: AbortSignal,
+  ): Promise<number> {
+    const { format, source } = t.record;
+    if (!format || !source) throw new Error('The analysis does not record its source log');
+    const config = await readConfig(this.options.configPath);
+    const client = new ServiceClient(
+      await serviceTarget(config, this.options.workDirectory, binding.url),
+    );
+    const targets = job.args.filter((_, i) => job.args[i - 1] === '--details');
+    return runRemote(
+      {
+        client,
+        directory: t.record.directory,
+        source,
+        format,
+        step: job.attach
+          ? 'attach'
+          : job.details
+            ? 'details'
+            : job.args.includes('--resume')
+              ? 'resume'
+              : 'start',
+        ...(job.details
+          ? { targets: !targets.length || targets.includes('all') ? 'all' : targets }
+          : {}),
+        submit: {
+          ...(binding.profile ? { profile: binding.profile } : {}),
+          ...((t.summary?.title ?? t.record.title)
+            ? { title: (t.summary?.title ?? t.record.title)!.replace(/\s+/g, ' ').slice(0, 200) }
+            : {}),
+          ...(t.record.language ? { language: t.record.language } : {}),
+          ...(t.record.details ? { details: t.record.details === 'all' } : {}),
+        },
+        ...(this.options.pollMs ? { pollMs: Math.max(this.options.pollMs, 100) } : {}),
+        detached: () => this.closed,
+      },
+      output,
+      signal,
+    );
+  }
+
   async control(id: string, action: AnalysisControl): Promise<AnalysisSummary> {
     const t = this.get(id);
     const job = this.jobs.get(id);
@@ -1409,10 +1659,14 @@ export class Workbench implements WebHost {
       case 'resume':
         if (job || foreign) throw new HostError('The analysis is already running', 409);
         if (t.summary?.state === 'complete') {
-          // Continue a complete analysis with what its agent has written since.
+          // Continue a complete analysis with what its agent has written since. The service's
+          // uploads are replaced by their clients, which know whether they grew.
           await this.checkSource(t, true);
           const summary = this.summarize(t);
-          if ((summary.sourceActions ?? 0) <= summary.analyzedActions)
+          if (
+            this.options.mode !== 'api' &&
+            (summary.sourceActions ?? 0) <= summary.analyzedActions
+          )
             throw new HostError('The analysis is complete and its log has no new actions', 409);
           this.enqueue(t, this.arguments(t, summary.mode === 'live' ? 'finish' : 'resume'));
           break;
@@ -1427,6 +1681,11 @@ export class Workbench implements WebHost {
         break;
       case 'watch': {
         if (job || foreign) throw new HostError('The analysis is already running', 409);
+        if (t.files?.service)
+          throw new HostError(
+            'The analysis service analyzes complete logs; continue this analysis instead',
+            409,
+          );
         if (!t.files?.manifest)
           throw new HostError('The analysis never started; start a new one instead', 409);
         const session = t.record.session;
@@ -1597,6 +1856,15 @@ export class Workbench implements WebHost {
 
   private async removeTracked(t: Tracked): Promise<boolean> {
     const { id, directory, session } = t.record;
+    const binding = t.files?.service;
+    if (binding?.id) {
+      const remote = binding.id;
+      // The service keeps it when it cannot be told; its control panel can delete it.
+      void readConfig(this.options.configPath)
+        .then((config) => this.client(config, binding.url))
+        .then((client) => client.remove(remote))
+        .catch(() => {});
+    }
     const removedFiles = this.stored(directory);
     // Files first: when they cannot all be removed, the analysis stays listed to try again.
     if (removedFiles) await rm(directory, { recursive: true, force: true });

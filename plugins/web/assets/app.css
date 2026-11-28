@@ -7772,3 +7772,281 @@ body.static .page.page-analysis {
   color: var(--subagent-text);
   border-color: var(--subagent-border);
 }
+
+/* Analysis service control panel */
+
+.page.page-panel {
+  max-width: 1360px;
+}
+
+.panel-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.panel-grid .panel-analyses,
+.panel-grid .panel-logs {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 1000px) {
+  .panel-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.panel-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.panel-card-head + p.muted {
+  margin: -6px 0 14px;
+}
+
+.panel-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.panel-kv {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.panel-kv-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+
+.panel-kv-row:first-child {
+  border-top: 0;
+}
+
+.panel-kv dt {
+  color: var(--muted);
+  font-weight: 550;
+}
+
+.panel-kv dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.panel-kv code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+table.panel-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.panel-table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.panel-table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.panel-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.panel-table td .chip {
+  margin-left: 6px;
+}
+
+.panel-title {
+  max-width: 420px;
+}
+
+.panel-title b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panel-error {
+  max-width: 280px;
+  margin-top: 4px;
+}
+
+.panel-actions {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.panel-actions .button + .button {
+  margin-left: 4px;
+}
+
+.panel-log {
+  max-height: 360px;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font: 12px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.panel-log.analysis-log {
+  max-height: 60vh;
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: auto 44px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.log-line .log-time,
+.log-line .log-level {
+  color: var(--faint);
+}
+
+.log-line.warn .log-level {
+  color: var(--warn);
+}
+
+.log-line.error .log-level,
+.log-line.error .log-text {
+  color: var(--bad);
+}
+
+.panel-login input {
+  width: 280px;
+}
+
+.panel-login {
+  justify-content: center;
+  margin-top: 18px;
+}
+
+.profile-form {
+  display: grid;
+  gap: 4px;
+  min-width: min(760px, 80vw);
+}
+
+.profile-form .field {
+  grid-template-columns: 150px minmax(0, 1fr);
+}
+
+.profile-agent,
+.stage-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.profile-agent input,
+.profile-agent select,
+.stage-grid input,
+.stage-grid select {
+  width: 100%;
+}
+
+.profile-stages {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.profile-stages summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stage-grid {
+  grid-template-columns: 110px repeat(4, minmax(0, 1fr));
+  align-items: center;
+  margin-top: 10px;
+}
+
+/* The analysis service in Settings and in the start dialog */
+
+.service-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.service-profiles {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.service-profile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.service-profile:hover {
+  border-color: var(--border-strong);
+}
+
+.service-profile.on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.service-profile input {
+  margin: 3px 0 0;
+}
+
+.service-profile .muted {
+  grid-column: 2;
+  font-size: 12.5px;
+}
+
+.start-service {
+  margin-top: 10px;
+}
+.start-service-note {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+}

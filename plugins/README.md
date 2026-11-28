@@ -177,9 +177,11 @@ one-shot read.
 
 ## Web app and offline pages
 
-`@tracemetis/web` serves the local web app (`tracemetis serve`), the temporary viewer
-that `analyze` opens, and offline pages. Its `tracemetis.web-export` exporter plugin
+`@tracemetis/web` serves the local web app (`tracemetis web`), the temporary viewer
+that `analyze` opens, offline pages, and the API and control panel of the analysis
+service (`tracemetis serve`). Its `tracemetis.web-export` exporter plugin
 has an explicit `store` dependency and renders validated `SessionView` inputs, with
 their timeline frames, without reading source paths or invoking a model. The CLI
-supplies sessions, analyses and configuration through the `WebHost` interface.
+supplies sessions, analyses and configuration through the `WebHost` interface, and
+profiles and service analyses through `AnalysisServiceHost`.
 See the [web plugin guide](web/README.md).

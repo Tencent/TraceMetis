@@ -6,6 +6,13 @@ export {
 } from './server/server.js';
 export { HostError, type AgentActionOptions, type HostEvent, type WebHost } from './server/host.js';
 export {
+  DEFAULT_MAX_UPLOAD_BYTES,
+  startAnalysisService,
+  type AnalysisServiceHost,
+  type AnalysisServiceOptions,
+  type AnalysisServiceServer,
+} from './server/analysis-service.js';
+export {
   renderExport,
   renderStaticPage,
   viewAnalysis,
@@ -15,6 +22,7 @@ export {
 } from './export.js';
 export { appAssets } from './assets.js';
 export * from './shared/protocol.js';
+export * from './shared/service.js';
 export * from './shared/timeline.js';
 export * from './shared/flow.js';
 export * from './shared/orient.js';

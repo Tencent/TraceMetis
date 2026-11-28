@@ -12,9 +12,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import { ClaudeAdapter, type AdapterContext } from '@tracemetis/anyagent';
 import { runCli } from 'tracemetis';
 import { runAnalysis } from '../packages/cli/dist/analysis.js';
+import { AnalysisService } from '../packages/cli/dist/analysis-service.js';
+import { analysisServiceDirectory, writeService } from '../packages/cli/dist/service-file.js';
 import { standardFiles, readStandards } from '../packages/cli/dist/standards.js';
 import { emptyConfig, type UserConfig } from '../packages/cli/dist/config.js';
 import { Workbench, type AnalysisRunner } from '../packages/cli/dist/workbench.js';
@@ -30,9 +33,11 @@ import {
 } from '@tracemetis/runtime';
 import {
   decodeFrames,
+  startAnalysisService,
   type AnalysisData,
   type AnalysisSummary,
   type HostEvent,
+  type ServiceAnalysis,
 } from '@tracemetis/web';
 
 /** The data a static page embeds for its viewer. */
@@ -1327,4 +1332,330 @@ test('a command-line analysis shows its tree in a temporary viewer that closes w
   await assert.rejects(fetch(origin + '/api/state'), 'the viewer closed with the run');
   const registered = await readdir(join(work, 'analyses', 'registry'));
   assert.deepEqual(registered, [checked.id + '.json'], 'a later service lists the analysis');
+});
+
+/** An analysis service over the fixture, in the analysis-service folder of its work directory. */
+async function analysisService(f: Awaited<ReturnType<typeof fixture>>) {
+  const configPath = join(f.root, 'config.json');
+  await writeFile(
+    configPath,
+    JSON.stringify({ agent: { client: 'claude', model: 'fixture-label' } }),
+  );
+  const host = await AnalysisService.open({
+    workDirectory: analysisServiceDirectory(join(f.root, 'work')),
+    configPath,
+    version: 'test',
+    pollMs: 30,
+    runAnalysis: (args, output, run) =>
+      runAnalysis(
+        [
+          ...args,
+          '--present-model',
+          'fixture-present',
+          '--state-dir',
+          join(f.root, 'private-agents'),
+          ...smallBatches,
+        ],
+        output,
+        run,
+      ),
+  });
+  const server = await startAnalysisService(host, { token: 'service-token-'.padEnd(40, 'x') });
+  f.closing.push(async () => {
+    await server.close();
+    await host.close();
+  });
+  const headers = { authorization: `Bearer ${server.token}` };
+  const call = async <T = Record<string, unknown>>(
+    method: string,
+    path: string,
+    body?: unknown,
+  ) => {
+    const response = await fetch(server.url + path, {
+      method,
+      headers: {
+        ...headers,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: response.status, body: (await response.json()) as T };
+  };
+  const upload = async (query: string, log: Uint8Array) => {
+    const response = await fetch(`${server.url}/analyses${query}`, {
+      method: 'POST',
+      headers: { ...headers, 'content-encoding': 'gzip', 'content-type': 'application/x-ndjson' },
+      body: gzipSync(log),
+    });
+    return { status: response.status, body: (await response.json()) as ServiceAnalysis };
+  };
+  return { host, server, headers, call, upload, configPath };
+}
+
+test('the analysis service analyzes an uploaded log with a profile and serves its result and files', async (t) => {
+  const f = await fixture(t);
+  const { server, headers, call, upload } = await analysisService(f);
+  assert.equal((await fetch(server.url)).status, 401, 'every request needs the token');
+  assert.equal((await call('GET', '')).body.service, 'tracemetis');
+
+  const bad = await call<{ error: { message: string } }>('PUT', '/profiles/scripted', {
+    agent: { client: 'claude', provider: 'missing' },
+  });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.error.message, /“missing” is not defined/);
+  const saved = await call<{ profiles: { name: string }[] }>('PUT', '/profiles/scripted', {
+    description: 'The scripted model',
+    agent: { client: 'claude', model: 'fixture-label' },
+    details: 'none',
+  });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(
+    saved.body.profiles.map((p) => p.name),
+    ['default', 'scripted'],
+  );
+  assert.equal((await call('POST', '/profiles/scripted/default')).body.default, 'scripted');
+
+  const log = await readFile(f.input);
+  await call('POST', '/service/pause');
+  assert.equal((await upload('', log)).status, 503, 'a paused service takes no work');
+  await call('POST', '/service/resume');
+  assert.equal((await upload('', Buffer.from('not a session log\n'))).status, 400);
+
+  const accepted = await upload('?title=Scripted%20run', log);
+  assert.equal(accepted.status, 202, JSON.stringify(accepted.body));
+  assert.equal(accepted.body.profile, 'scripted');
+  assert.equal(accepted.body.format, 'claude-code');
+  const id = accepted.body.id;
+  const done = await until(
+    async () => {
+      const { body } = await call<ServiceAnalysis>('GET', `/analyses/${id}`);
+      return ['complete', 'failed'].includes(body.state) && body;
+    },
+    'the uploaded analysis',
+    async () =>
+      (await call<{ lines: string[] }>('GET', `/analyses/${id}/log`)).body.lines.join('\n'),
+  );
+  assert.equal(done.state, 'complete', done.error);
+  assert.equal(done.title, 'Scripted run');
+  assert.equal(done.batches, 3);
+  assert.equal(done.analyzedActions, 17);
+  assert.equal(done.language, 'en');
+
+  const result = await call<{
+    snapshot: { revision: number; goals: { id: string }[] };
+    labels: Record<string, { title: string }>;
+  }>('GET', `/analyses/${id}/result`);
+  assert.equal(result.body.snapshot.revision, 3);
+  assert.equal(result.body.labels[result.body.snapshot.goals[0]!.id]!.title, 'Complete task');
+  const files = (await call<{ files: { path: string }[] }>('GET', `/analyses/${id}/files`)).body
+    .files;
+  const paths = files.map((file) => file.path);
+  assert.ok(paths.includes('analysis.manifest.json') && paths.includes('goals/batches.json'));
+  assert.ok(!paths.some((p) => p.endsWith('.running') || p.endsWith('.tmp')));
+  const manifest = await fetch(`${server.url}/analyses/${id}/files/analysis.manifest.json`, {
+    headers,
+  });
+  assert.equal(((await manifest.json()) as { format: string }).format, 'claude-code');
+  assert.ok(Number(manifest.headers.get('x-tracemetis-mtime')) > 0);
+  const escape = await fetch(`${server.url}/analyses/${id}/files/..%2F..%2Ftoken`, { headers });
+  assert.equal(escape.status, 400, 'no file outside the analysis directory');
+  assert.match(
+    (await call<{ lines: string[] }>('GET', `/analyses/${id}/log`)).body.lines[0]!,
+    /^\$ tracemetis analyze/,
+  );
+  assert.equal(
+    (await call<{ analyses: { complete: number } }>('GET', '/service')).body.analyses.complete,
+    1,
+  );
+  const lines = (await call<{ lines: { text: string }[] }>('GET', '/service/logs?after=0')).body
+    .lines;
+  assert.ok(lines.some((l) => l.text.startsWith('Accepted Claude Code log “Scripted run”')));
+  assert.ok(lines.some((l) => l.text.startsWith('Finished “Scripted run”')));
+
+  assert.equal((await call('DELETE', `/analyses/${id}`)).status, 200);
+  assert.equal((await call('GET', `/analyses/${id}`)).status, 404);
+  const panel = await fetch(server.panelUrl);
+  assert.match(panel.headers.get('content-security-policy') ?? '', /script-src 'self'/);
+  assert.match(await panel.text(), /panel\.js/);
+});
+
+test('the web app runs a session on the analysis service and shows the copied tree as it grows', async (t) => {
+  const f = await fixture(t);
+  // Slow batches down so the copies see each commit before the next one.
+  f.model.intercept(async (_c, phase) => {
+    if (phase === 'label') await new Promise((r) => setTimeout(r, 300));
+  });
+  const { host, server, configPath } = await analysisService(f);
+  const { workbench, summary } = await service(f);
+  // The service of this computer lends its token to an address that names it, also as localhost.
+  await writeService(analysisServiceDirectory(join(f.root, 'work')), {
+    pid: process.pid,
+    url: server.url,
+    port: server.port,
+    token: server.token,
+    startedAt: new Date().toISOString(),
+  });
+  const address = server.url.replace('127.0.0.1', 'localhost');
+  await writeFile(
+    configPath,
+    JSON.stringify({
+      agent: { client: 'claude', model: 'fixture-label' },
+      service: { url: address },
+    }),
+  );
+  const view = await workbench.config();
+  assert.equal(view.service?.url, address);
+  assert.equal(view.service?.local?.url, server.url);
+  const probe = await workbench.probeService();
+  assert.equal(probe.profiles.default, 'default');
+  assert.equal(probe.info.state, 'running');
+
+  const entry = await workbench.importSession(f.input);
+  await assert.rejects(
+    workbench.startAnalyses({ sessions: [entry.id], service: { profile: 'missing' } }),
+    /no profile named missing/,
+  );
+  await assert.rejects(
+    workbench.startAnalyses({ sessions: [entry.id], live: true, service: {} }),
+    /complete logs/,
+  );
+  const [started] = await workbench.startAnalyses({ sessions: [entry.id], service: {} });
+  const id = started!.id;
+  assert.equal(started!.service?.url, address);
+  const seen: number[] = [];
+  const reads: Promise<unknown>[] = [];
+  const stop = workbench.subscribe((event) => {
+    if (event.type === 'analysis' && event.id === id)
+      reads.push(workbench.analysis(id).then((s) => seen.push(s.frames.length)));
+  });
+  const log = async () => (await workbench.log(id)).join('\n');
+  const done = await until(
+    async () => {
+      const s = await summary(id);
+      return ['complete', 'failed'].includes(s.state) && !s.managed && s;
+    },
+    'the analysis on the service',
+    log,
+  );
+  stop();
+  await Promise.all(reads);
+  assert.equal(done.state, 'complete', await log());
+  assert.equal(done.batches, 3);
+  assert.equal(done.analyzedActions, 17);
+  assert.equal(done.service?.profile, 'default');
+  assert.ok(done.service?.id);
+  assert.ok(
+    seen.some((n) => n > 0 && n < 3),
+    'the tree showed while it grew: ' + seen,
+  );
+  const text = await log();
+  assert.match(text, /Uploading the log/);
+  assert.match(text, /\$ tracemetis analyze claude-code/, 'the service’s log is relayed');
+  const snapshot = await workbench.analysis(id);
+  assert.equal(snapshot.frames.length, 3);
+  assert.equal(snapshot.actions.length, 17);
+  assert.ok(snapshot.presentation, 'detail cards come with the files');
+  assert.match((await workbench.exportPage(id)).html, /id="tracemetis-page"/);
+  assert.ok(!(await readdir(done.directory)).includes('.running'));
+  assert.equal((await host.analysis(done.service!.id!)).state, 'complete');
+
+  // Actions the agent added since continue the analysis on the service.
+  await appendFile(f.input, jsonl(Array.from({ length: 4 }, (_, i) => message(17 + i))));
+  await workbench.analysis(id);
+  await until(async () => (await summary(id)).sourceActions === 21 && true, 'the grown log');
+  await workbench.control(id, 'resume');
+  const continued = await until(
+    async () => {
+      const s = await summary(id);
+      return ((s.state === 'complete' && s.analyzedActions === 21) || s.state === 'failed') && s;
+    },
+    'the continued analysis',
+    log,
+  );
+  assert.equal(continued.state, 'complete', await log());
+  assert.equal(continued.service?.id, done.service?.id, 'the same analysis went on');
+  assert.equal((await host.analyses()).length, 1);
+  await assert.rejects(workbench.control(id, 'watch'), /complete logs/);
+
+  await workbench.deleteAnalysis(id);
+  await until(async () => (await host.analyses()).length === 0 && true, 'the service to forget it');
+});
+
+test('analyze --service runs on the analysis service and the output directory receives its files', async (t) => {
+  const f = await fixture(t, 'claude-code', 9);
+  const { server } = await analysisService(f);
+  const configuration: UserConfig = {
+    ...f.configuration,
+    service: { url: server.url, token: server.token, default: true },
+  };
+  const args = ['claude-code', f.input, '--out', f.out];
+  assert.equal(
+    await runAnalysis([...args, '--service', '--model', 'other'], f.output, { configuration }),
+    1,
+  );
+  assert.match(f.errors(), /--model does not apply on the analysis service/);
+  assert.equal(
+    await runAnalysis(args, f.output, { configuration, serviceDefault: true }),
+    0,
+    f.errors(),
+  );
+  const binding = await json(join(f.out, 'analysis.service.json'));
+  assert.equal(binding.url, server.url);
+  assert.ok(binding.id);
+  assert.equal((await json(join(f.out, 'analysis.state.json'))).status, 'complete');
+  assert.ok((await stat(join(f.out, 'session.html'))).isFile());
+  assert.ok(!(await readdir(f.out)).includes('.running'));
+  assert.equal(
+    await runAnalysis([...args, '--resume', '--no-service'], f.output, { configuration }),
+    1,
+  );
+  assert.match(f.errors(), /runs on the analysis service; resume it without --no-service/);
+});
+
+test('closing the web app leaves the analysis running on the service and a restart follows it again', async (t) => {
+  const f = await fixture(t);
+  f.model.intercept(async (_c, phase) => {
+    if (phase === 'label') await new Promise((r) => setTimeout(r, 300));
+  });
+  const { host, server, configPath } = await analysisService(f);
+  const { workbench } = await service(f);
+  await writeFile(
+    configPath,
+    JSON.stringify({
+      agent: { client: 'claude', model: 'fixture-label' },
+      service: { url: server.url, token: server.token },
+    }),
+  );
+  const entry = await workbench.importSession(f.input);
+  const [started] = await workbench.startAnalyses({ sessions: [entry.id], service: {} });
+  const remote = await until(
+    async () => (await workbench.analyses()).find((a) => a.id === started!.id)?.service?.id,
+    'the upload',
+  );
+  await workbench.close();
+  assert.ok(
+    ['queued', 'running'].includes((await host.analysis(remote)).state),
+    'closing the app does not stop the analysis there',
+  );
+
+  const again = await Workbench.open({
+    workDirectory: join(f.root, 'work'),
+    configPath,
+    version: 'test',
+    mode: 'service',
+    pollMs: 30,
+  });
+  f.closing.push(() => again.close());
+  const done = await until(
+    async () => {
+      const s = (await again.analyses()).find((a) => a.id === started!.id)!;
+      return ['complete', 'failed'].includes(s.state) && !s.managed && s;
+    },
+    'the followed analysis',
+    async () => (await again.log(started!.id)).join('\n'),
+  );
+  assert.equal(done.state, 'complete', (await again.log(started!.id)).join('\n'));
+  assert.equal(done.analyzedActions, 17);
+  assert.equal((await again.analysis(started!.id)).frames.length, 3);
+  assert.equal((await host.analyses()).length, 1, 'nothing was uploaded twice');
 });

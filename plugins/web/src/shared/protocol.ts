@@ -1,4 +1,5 @@
 import type { Action, Presentation, TimelineFrame, TraceEvent } from '@tracemetis/core';
+import type { ProfileList, ServiceInfo } from './service.js';
 import type { FrameDelta } from './timeline.js';
 
 /** Wire types shared by the local service, the browser app and exported pages. */
@@ -261,6 +262,15 @@ export interface AnalysisSummary {
   readonly parentAnalysis?: string;
   /** Subagent ID (`sa-N`) within `parentAnalysis`. */
   readonly subagentId?: string;
+  /** It runs on an analysis service, whose files are copied here as they are written. */
+  readonly service?: ServiceBinding;
+}
+
+/** The analysis service an analysis runs on and its ID there, once the log is uploaded. */
+export interface ServiceBinding {
+  readonly url: string;
+  readonly profile?: string;
+  readonly id?: string;
 }
 
 export interface SubagentAnalysisInfo {
@@ -366,6 +376,11 @@ export interface StartAnalysesRequest {
   readonly details?: boolean;
   /** Complete analyses that may run at once while these start; the saved number when omitted. */
   readonly concurrency?: number;
+  /**
+   * Run them on the analysis service in the settings with this profile, its default when
+   * omitted; `agents` do not apply then.
+   */
+  readonly service?: { readonly profile?: string };
 }
 
 /**
@@ -607,6 +622,8 @@ export interface ConfigView {
   readonly concurrency: Concurrency;
   /** The range the file sets; the rest use `options.scan`. */
   readonly scan: ScanRange;
+  /** The analysis service new analyses may run on. */
+  readonly service?: ServiceSettingView;
   readonly issues: readonly ConfigIssue[];
   readonly options: {
     /** The default limits; a field a budget lacks does not apply to it. */
@@ -626,6 +643,50 @@ export interface ConfigView {
     /** Ids are `AnalysisStage` values. */
     readonly stages: readonly ConfigOption[];
   };
+}
+
+/**
+ * An analysis service ("tracemetis serve") that runs analyses instead of this computer. The
+ * browser sees how its access token is set, never the token.
+ */
+export interface ServiceSettingView {
+  /** The API's address, such as `http://127.0.0.1:8766/api/v1/tracemetis`. */
+  readonly url?: string;
+  readonly token: ApiKeyView;
+  /** The profile new analyses propose; the service's default when unset. */
+  readonly profile?: string;
+  /** New analyses run on the service unless the start dialog says otherwise. */
+  readonly default?: boolean;
+  /**
+   * A service on this computer that uses the same work directory; its token is used when none
+   * is set and the address points at it.
+   */
+  readonly local?: { readonly url: string };
+}
+
+export interface ServiceSettingInput {
+  readonly url?: string;
+  readonly token: ApiKeyInput;
+  readonly profile?: string;
+  readonly default?: boolean;
+}
+
+/**
+ * Asks the analysis service for its state and profiles: at the address and token of a form
+ * not saved yet, or those saved.
+ */
+export interface ServiceProbeRequest {
+  readonly url?: string;
+  readonly token?: ApiKeyInput;
+}
+
+export interface ServiceProbe {
+  /** The API's address that answered. */
+  readonly url: string;
+  /** The control panel's address, without credentials. */
+  readonly panel: string;
+  readonly info: ServiceInfo;
+  readonly profiles: ProfileList;
 }
 
 export interface ProviderInput {

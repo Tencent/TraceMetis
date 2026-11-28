@@ -25,6 +25,7 @@
     "test": "npm run build && node --test --test-timeout=120000 tests/*.test.ts",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm test",
     "start": "node packages/cli/dist/bin.js",
+    "web": "npm run build && node packages/cli/dist/bin.js web",
     "serve": "npm run build && node packages/cli/dist/bin.js serve"
   },
   "devDependencies": {

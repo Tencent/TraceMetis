@@ -82,7 +82,7 @@ async function mountService(root: HTMLElement) {
         'Open the link from your terminal',
         'This local service needs the access link that tracemetis printed when it started. ' +
           'The link carries an access token that keeps other websites out.',
-        'Run "tracemetis serve" again if you no longer have it; while the service runs, it prints the link again.',
+        'Run "tracemetis web" again if you no longer have it; while the service runs, it prints the link again.',
       );
     else screen(root, 'The service is not reachable', (error as Error).message);
     return;
@@ -176,7 +176,7 @@ async function mountService(root: HTMLElement) {
             h(
               'span',
               null,
-              'The service no longer accepts this page’s access token, as after "tracemetis serve --rotate-token". ' +
+              'The service no longer accepts this page’s access token, as after "tracemetis web --rotate-token". ' +
                 'Open the address it printed in your terminal; this page reconnects once that address is open.',
             ),
           ]
@@ -185,7 +185,7 @@ async function mountService(root: HTMLElement) {
             h(
               'span',
               null,
-              'Reconnecting… If TraceMetis stopped, run "tracemetis serve" again; nothing you started is lost.',
+              'Reconnecting… If TraceMetis stopped, run "tracemetis web" again; nothing you started is lost.',
             ),
           ]),
     );

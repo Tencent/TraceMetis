@@ -25,7 +25,7 @@ scan finds the Claude Code, Codex, Cursor, WorkBuddy, Antigravity and Pi session
 and converts them into TraceMetis events and actions under the work directory; nothing is uploaded.
 import converts one log only. With --ssh, they read a host of your SSH configuration instead: its
 logs are copied to the work directory and converted here, and a later scan of the host copies only
-what was appended. A running "tracemetis serve" does the work, so its web app shows the result.
+what was appended. A running "tracemetis web" does the work, so its web app shows the result.
 follow makes the service continue a session's latest complete analysis by itself when the log
 gains new actions; unfollow stops that.
 `;
@@ -154,7 +154,7 @@ export async function runSessions(args: readonly string[], output: CliOutput): P
         : await library!.setFollow(file!, follow);
       output.stdout(
         `${follow ? 'Following' : 'No longer following'} ${entry.title ?? entry.id}` +
-          (follow && !service ? '; it continues while "tracemetis serve" runs' : '') +
+          (follow && !service ? '; it continues while "tracemetis web" runs' : '') +
           '.\n',
       );
       return 0;

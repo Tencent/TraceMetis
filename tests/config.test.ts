@@ -312,3 +312,41 @@ test('analyze-goals resolves saved models per stage, resumes after key rotation 
   assert.equal(status.finished, true, 'a one-shot run treats the log as complete');
   assert.equal(status.actions, 0);
 });
+
+test('the analysis service keys normalize the address, mask the token and switch the default', async (t) => {
+  const { config, run, file } = await sandbox(t);
+  assert.equal((await config('service.url', 'http://127.0.0.1:8766/')).code, 0);
+  assert.equal(
+    (await config('service.url')).stdout,
+    'http://127.0.0.1:8766/api/v1/tracemetis\n',
+    'a bare origin gets the API path',
+  );
+  assert.equal((await config('service.url', 'https://analysis.example/team/api/')).code, 0);
+  assert.equal((await config('service.url')).stdout, 'https://analysis.example/team/api\n');
+  assert.equal((await config('service.url', 'ftp://example.com')).code, 1);
+  assert.equal((await config('service.url', 'https://user:pw@example.com')).code, 1);
+  assert.equal(
+    (await run(['config', 'set', '--stdin', 'service.token'], 'service-demo-token\n')).code,
+    0,
+  );
+  assert.equal((await config('service.profile', 'fast-claude')).code, 0);
+  assert.equal((await config('service.profile', '1bad')).code, 1);
+  assert.equal((await config('service.default', 'true')).code, 0);
+  assert.equal((await config('service.default', 'yes')).code, 1);
+  const listed = (await config('list')).stdout;
+  assert.match(listed, /service\.token=\[redacted\]/);
+  assert.doesNotMatch(listed, /service-demo-token/);
+  assert.match(listed, /service\.default=true/);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')).service, {
+    url: 'https://analysis.example/team/api',
+    token: 'service-demo-token',
+    profile: 'fast-claude',
+    default: true,
+  });
+  assert.equal((await config('service.tokenEnv', 'SERVICE_TOKEN')).code, 0);
+  assert.equal((await config('unset', 'service.token')).code, 1, 'the token comes from the env');
+  assert.equal((await config('unset', 'service.tokenEnv')).code, 0);
+  for (const key of ['url', 'profile', 'default'])
+    assert.equal((await config('unset', 'service.' + key)).code, 0);
+  assert.equal(JSON.parse(await readFile(file, 'utf8')).service, undefined);
+});
