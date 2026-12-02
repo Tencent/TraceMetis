@@ -1,6 +1,6 @@
 # 目标的定义（统一认知用）
 
-与具体 trace、具体 skill 无关。理论出处见 [docs/theory/GOAL_THEORY.md](../../../../docs/theory/GOAL_THEORY.md)。
+与具体 trace、具体 skill 无关。
 
 本文里几个词的意思：
 

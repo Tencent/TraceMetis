@@ -1,6 +1,6 @@
 # Goal Definition
 
-Independent of any specific trace or skill. Theoretical source: [docs/theory/GOAL_THEORY.md](../../../../docs/theory/GOAL_THEORY.md).
+Independent of any specific trace or skill.
 
 Meanings of key terms in this document:
 
