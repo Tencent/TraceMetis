@@ -39,7 +39,7 @@ const usage = `Usage: tracemetis analyze <${FORMAT_USAGE}> <trace.jsonl> --out <
   [--material <file>] [--standards-dir <directory>] [--rounds 3]
   [--no-reorg] [--compact-window 36] [--batch-min 22] [--batch-max 34]
   [--concurrency 2] [--state-dir <directory>] [--resume] [--retry-output-tokens <limit>]
-  [--watch [--poll-ms 1000] | --finish] [--language en|zh] [--no-serve] [--port <port>]
+  [--watch [--poll-ms 1000] | --finish] [--language en|zh] [--no-web] [--port <port>]
   [--no-details] [--details all|<goal or constraint ID>]... [--resume --details-only]
   [--service [--profile <name>] | --no-service]
 
@@ -56,7 +56,7 @@ being written and adds batches as it grows; Ctrl+C stops watching and keeps the 
 Run --resume --finish once the agent has ended to complete the tree and its detail cards.
 
 While it runs, the tree is shown in the browser: a running "tracemetis web" lists it, or a
-temporary viewer starts and prints its address. --no-serve turns this off.
+temporary viewer starts and prints its address. --no-web turns this off.
 Each stage (label: group actions into goals, organize, name, present: detail cards) runs on
 the agent, provider, model and thinking effort chosen for it with the --<stage>_ flags, else
 the flags without a stage, else the stage's saved setting, else the saved default (see
@@ -89,7 +89,7 @@ export interface AnalysisStart {
   readonly format: AgentFormat;
   readonly source: string;
   readonly mode: 'complete' | 'live';
-  readonly serve: boolean;
+  readonly web: boolean;
   readonly port?: number;
 }
 
@@ -329,7 +329,7 @@ export async function runAnalysis(
           finish: { type: 'boolean' },
           language: { type: 'string' },
           'poll-ms': { type: 'string' },
-          'no-serve': { type: 'boolean' },
+          'no-web': { type: 'boolean' },
           port: { type: 'string' },
           details: { type: 'string', multiple: true },
           'no-details': { type: 'boolean' },
@@ -398,7 +398,7 @@ export async function runAnalysis(
               format: format as AgentFormat,
               source: resolve(file),
               mode: 'complete',
-              serve: !v['no-serve'],
+              web: !v['no-web'],
               ...(port !== undefined ? { port } : {}),
             }),
         },
@@ -625,7 +625,7 @@ export async function runAnalysis(
       format: format as AnalysisStart['format'],
       source: inputPath,
       mode: live ? 'live' : 'complete',
-      serve: !v['no-serve'],
+      web: !v['no-web'],
       ...(port !== undefined ? { port } : {}),
     });
     signal.throwIfAborted();

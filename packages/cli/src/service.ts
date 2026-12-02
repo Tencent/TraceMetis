@@ -211,7 +211,7 @@ export async function announceAnalysis(
   options: { readonly workDirectory: string; readonly version: string },
 ): Promise<(() => Promise<void>) | undefined> {
   const id = await register(options.workDirectory, start).catch(() => analysisId(start.directory));
-  if (!start.serve) return undefined;
+  if (!start.web) return undefined;
   const service = await readService(options.workDirectory);
   if (service) {
     try {

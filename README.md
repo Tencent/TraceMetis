@@ -220,7 +220,7 @@ npm start -- analyze claude-code ~/.claude/projects/<project>/<session>.jsonl \
   --out /tmp/proposal-run
 ```
 
-While `analyze` runs, it prints a local URL so you can watch the tree grow in your browser (`--no-serve` disables this). When finished, open `/tmp/proposal-run/session.html`. Interrupted runs resume cleanly from the last committed batch or card:
+While `analyze` runs, it prints a local URL so you can watch the tree grow in your browser (`--no-web` disables this). When finished, open `/tmp/proposal-run/session.html`. Interrupted runs resume cleanly from the last committed batch or card:
 
 ```bash
 npm start -- analyze codex /path/to/rollout.jsonl --out /tmp/my-run --resume
