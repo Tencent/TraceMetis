@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Runs before first paint. `?lang=en|zh` wins so a shared link opens in its language;
+         otherwise the saved choice, then the browser language. The storage key must match
+         LANG_STORAGE_KEY in src/lib/i18n.ts. -->
+    <script>
+      (function () {
+        var lang = new URLSearchParams(location.search).get('lang');
+        if (lang === 'en' || lang === 'zh') {
+          try { localStorage.setItem('tracemetis-lang', lang); } catch (e) {}
+        } else {
+          try { lang = localStorage.getItem('tracemetis-lang'); } catch (e) {}
+        }
+        if (lang !== 'en' && lang !== 'zh') {
+          var prefs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ''];
+          lang = /^zh\b/i.test(prefs[0] || '') ? 'zh' : 'en';
+        }
+        document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+      })();
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title data-zh="TraceMetis 交互演示：可视化自身的构建过程">TraceMetis Interactive Demo: Visualizing Its Own Build</title>
+    <meta
+      name="description"
+      content="Replay a real 501-action agent run from building TraceMetis itself, reconstructed into 23 incremental batches and 66 hierarchical goal blocks."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <script type="module" crossorigin src="./assets/demo-Cy7QNLtK.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/styles-CM4h3Or0.js">
+    <link rel="stylesheet" crossorigin href="./assets/styles-B3VvhMZe.css">
+  </head>
+  <body>
+    <div id="demo"></div>
+  </body>
+</html>
