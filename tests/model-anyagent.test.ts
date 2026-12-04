@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   access,
   readdir,
+  mkdir,
   mkdtemp,
   realpath,
   rm,
@@ -323,19 +324,53 @@ test('unspecified models remain absent, survive resume, and are never invented i
   await assert.rejects(changed.generate(request, ctx), /same backend, model and service/);
 });
 
-test('Codex App Server inherits CODEX_HOME and selects its own model without an external provider', async (t) => {
+test('Codex App Server keeps the user login, omits global instructions and disables configured MCP servers', async (t) => {
   const directory = await storage(t),
     before = { ...process.env };
+  const userHome = join(directory, 'user-codex-home');
+  await mkdir(userHome, { recursive: true });
+  await writeFile(join(userHome, 'notes.txt'), 'leave this');
+  await writeFile(join(userHome, 'AGENTS.md'), 'user rules');
+  await writeFile(join(userHome, 'AGENTS.override.md'), 'override rules');
+  await writeFile(join(userHome, 'auth.json'), '{"token":"keep"}');
+  await writeFile(
+    join(userHome, 'config.toml'),
+    [
+      'model = "user-default"',
+      'mcp_servers.inline.command = "node"',
+      '',
+      '[mcp_servers.magpie-artifacts]',
+      'command = "magpie"',
+      '',
+      '[mcp_servers."tools.extra"]',
+      'url = "http://127.0.0.1/mcp"',
+      '',
+      '[mcp_servers.node_repl.env]',
+      'CODEX_HOME = "nested"',
+      '',
+      '[features]',
+      'shell_tool = true',
+    ].join('\n'),
+  );
   await writeFile(
     join(directory, 'codex'),
     `#!/usr/bin/env node
 import { createInterface } from 'node:readline';
-import { appendFile } from 'node:fs/promises';
+import { appendFile, readFile, readdir, readlink, unlink, writeFile } from 'node:fs/promises';
 const send = x => process.stdout.write(JSON.stringify(x)+'\\n');
+let linkedAuth;
 for await (const line of createInterface({ input: process.stdin })) {
   const m = JSON.parse(line);
   if (m.id === undefined) continue;
-  await appendFile(new URL('./rpc.jsonl', import.meta.url), JSON.stringify({ method: m.method, params: m.params, home: process.env.CODEX_HOME, args: process.argv.slice(2) })+'\\n');
+  const home = process.env.CODEX_HOME;
+  const entries = await readdir(home);
+  if (linkedAuth === undefined) linkedAuth = await readlink(home + '/auth.json');
+  const config = await readFile(home + '/config.toml', 'utf8');
+  if (m.method === 'initialize') {
+    await unlink(home + '/auth.json');
+    await writeFile(home + '/auth.json', '{"token":"refreshed"}');
+  }
+  await appendFile(new URL('./rpc.jsonl', import.meta.url), JSON.stringify({ method: m.method, params: m.params, home, entries, auth: linkedAuth, config, args: process.argv.slice(2) })+'\\n');
   const result = m.method === 'thread/start' || m.method === 'thread/resume' ? {thread: {id:'fixture-thread'}, model:'user-codex', instructionSources:[]} : m.method === 'mcpServerStatus/list' ? {data:[]} : {};
   send({id:m.id, result});
   if (m.method === 'turn/start') {
@@ -348,7 +383,8 @@ for await (const line of createInterface({ input: process.stdin })) {
     { mode: 0o755 },
   );
   process.env.PATH = directory + ':' + before.PATH;
-  process.env.CODEX_HOME = join(directory, 'user-codex-home');
+  process.env.CODEX_HOME = userHome;
+  process.env.HOME = directory;
   const provider = new AnyAgentModelProvider({
     client: 'codex',
     role: 'labeler',
@@ -362,14 +398,21 @@ for await (const line of createInterface({ input: process.stdin })) {
       .split('\n')
       .map((s) => JSON.parse(s));
     const start = rows.find((r) => r.method === 'thread/start');
-    assert.equal(start.home, process.env.CODEX_HOME);
+    assert.equal(start.home, join(directory, '.tracemetis', 'agents', 'codex', 'home'));
+    assert.equal(start.auth, join(userHome, 'auth.json'));
+    assert.equal(await readFile(join(userHome, 'auth.json'), 'utf8'), '{"token":"refreshed"}');
+    assert.deepEqual([...start.entries].sort(), ['auth.json', 'config.toml']);
+    assert.equal(start.config.includes('mcp_servers'), false);
+    assert.match(start.config, /model = "user-default"/);
+    assert.match(start.config, /shell_tool = true/);
+    assert.deepEqual(start.params.config.mcp_servers, {});
     assert.equal(start.params.model, undefined);
     assert.equal(start.params.modelProvider, undefined);
     assert.ok(!start.args.join(' ').includes('anyagent_external'));
     assert.ok(start.params.cwd.startsWith(join(directory, 'agents', 'codex', 'workspaces')));
   } finally {
     await provider.close();
-    for (const key of ['PATH', 'CODEX_HOME']) {
+    for (const key of ['PATH', 'CODEX_HOME', 'HOME']) {
       if (before[key] === undefined) delete process.env[key];
       else process.env[key] = before[key];
     }

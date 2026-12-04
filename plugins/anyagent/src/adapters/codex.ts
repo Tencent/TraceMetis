@@ -1,4 +1,16 @@
-import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import {
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type {
   AdapterContext,
   AgentAdapter,
@@ -10,6 +22,79 @@ import type {
 import { AnyAgentError, abortable, object, string } from '../core/errors.js';
 import { checkOptions, modelChoices } from './shared.js';
 import { JsonRpcProcess } from './jsonrpc.js';
+
+// Codex loads these from CODEX_HOME and has no switch that turns them off.
+const USER_INSTRUCTION_FILES = ['AGENTS.md', 'AGENTS.override.md'];
+
+const readOptional = (path: string) =>
+  readFile(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+
+/** Codex merges `mcp_servers`, so the copy the child reads simply has those tables removed. */
+function configWithoutMcpServers(text: string): string {
+  const kept: string[] = [];
+  let skipping = false;
+  for (const line of text.split('\n')) {
+    if (/^\s*\[/.test(line)) skipping = /^\s*\[\s*mcp_servers(\]|\.)/.test(line);
+    if (skipping || /^\s*mcp_servers\./.test(line)) continue;
+    kept.push(line);
+  }
+  return kept.join('\n');
+}
+
+/**
+ * A fixed Codex home with only the user's login and a config that has no MCP servers.
+ * Codex keeps its own session files here, so `thread/resume` survives the next run.
+ */
+async function isolatedCodexHome(userHome: string): Promise<string> {
+  const home = join(homedir(), '.tracemetis', 'agents', 'codex', 'home');
+  await mkdir(home, { recursive: true, mode: 0o700 });
+  await Promise.all(
+    (await readdir(home)).flatMap((name) => {
+      if (name === 'auth.json' || name === 'config.toml') return [];
+      const dest = join(home, name);
+      // Drop instruction files and symlinks left by an older build. Keep real session files.
+      if (USER_INSTRUCTION_FILES.includes(name)) return [rm(dest, { force: true })];
+      return [
+        readlink(dest).then(
+          () => rm(dest, { force: true }),
+          () => undefined,
+        ),
+      ];
+    }),
+  );
+  const auth = join(userHome, 'auth.json');
+  const authLink = join(home, 'auth.json');
+  if ((await readOptional(auth)) === null) await rm(authLink, { force: true });
+  else if ((await readlink(authLink).catch(() => '')) !== auth) {
+    await rm(authLink, { force: true });
+    await symlink(auth, authLink).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'EEXIST') throw error;
+    });
+  }
+  // Remove first: a symlink left here would be followed and would overwrite the user's config.
+  const configDest = join(home, 'config.toml');
+  await rm(configDest, { force: true });
+  const config = await readOptional(join(userHome, 'config.toml'));
+  if (config)
+    await writeFile(configDest, configWithoutMcpServers(config.toString()), { mode: 0o600 });
+  return home;
+}
+
+/** A token refresh that renames auth.json replaces the link; copy it back unless the user's login moved on. */
+async function keepRotatedLogin(userHome: string, home: string, original: Buffer | null) {
+  const [updated, current] = await Promise.all([
+    readOptional(join(home, 'auth.json')),
+    readOptional(join(userHome, 'auth.json')),
+  ]);
+  if (!original || !updated || !current || updated.equals(current) || !current.equals(original))
+    return;
+  const temporary = join(userHome, `.auth.json.${randomUUID()}.tmp`);
+  await writeFile(temporary, updated, { mode: 0o600 });
+  await rename(temporary, join(userHome, 'auth.json'));
+}
 
 export class CodexAdapter implements AgentAdapter {
   readonly id = 'codex';
@@ -34,6 +119,30 @@ export class CodexAdapter implements AgentAdapter {
     ) {
       throw new AnyAgentError('INVALID_OPTION', 'Unsupported Codex reasoning effort.');
     }
+  }
+  /** The app-server process for a run; it sees the user's login but not their instructions or MCP. */
+  private async open(cwd: string, env: NodeJS.ProcessEnv, args: string[]) {
+    const userHome = env.CODEX_HOME || join(homedir(), '.codex');
+    const [original, home] = await Promise.all([
+      readOptional(join(userHome, 'auth.json')),
+      isolatedCodexHome(userHome),
+    ]);
+    const rpc = new JsonRpcProcess(
+      this.processOptions.command ?? 'codex',
+      [...(this.processOptions.args ?? ['app-server', '--listen', 'stdio://']), ...args],
+      cwd,
+      { ...env, CODEX_HOME: home },
+    );
+    return {
+      rpc,
+      close: async () => {
+        try {
+          await rpc.close();
+        } finally {
+          await keepRotatedLogin(userHome, home, original);
+        }
+      },
+    };
   }
   async listModels(signal: AbortSignal): Promise<ModelChoice[]> {
     signal.throwIfAborted();
@@ -88,21 +197,24 @@ export class CodexAdapter implements AgentAdapter {
           stream_max_retries: 0,
         }
       : undefined;
-    const args = [...(this.processOptions.args ?? ['app-server', '--listen', 'stdio://'])];
+    const providerArgs: string[] = [];
     if (externalProvider) {
-      args.push('-c', 'model_provider="anyagent_external"');
+      providerArgs.push('-c', 'model_provider="anyagent_external"');
       for (const [key, value] of Object.entries(externalProvider))
-        args.push('-c', 'model_providers.anyagent_external.' + key + '=' + JSON.stringify(value));
+        providerArgs.push(
+          '-c',
+          'model_providers.anyagent_external.' + key + '=' + JSON.stringify(value),
+        );
     }
-    const rpc = new JsonRpcProcess(
-      this.processOptions.command ?? 'codex',
-      args,
+    const child = await this.open(
       context.workspace,
       {
         ...(this.processOptions.env ?? process.env),
         ...(context.llm ? { ANYAGENT_LLM_API_KEY: context.llm.apiKey } : {}),
       },
+      providerArgs,
     );
+    const { rpc } = child;
     let threadId = '';
     let turnId = '';
     let output = '';
@@ -235,7 +347,10 @@ export class CodexAdapter implements AgentAdapter {
       if (!Array.isArray(started.instructionSources) || started.instructionSources.length)
         throw new AnyAgentError(
           'UNEXPECTED_CONTEXT',
-          'Codex did not confirm an empty instruction source list.',
+          Array.isArray(started.instructionSources)
+            ? 'Codex loaded instruction files in text-only mode: ' +
+                started.instructionSources.join(', ')
+            : 'Codex did not confirm an empty instruction source list.',
         );
       const servers = object(
         await abortable(
@@ -246,7 +361,10 @@ export class CodexAdapter implements AgentAdapter {
       if (!Array.isArray(servers.data) || servers.data.length || servers.nextCursor)
         throw new AnyAgentError(
           'UNEXPECTED_TOOLS',
-          'Codex has configured MCP servers in text-only mode.',
+          'Codex has configured MCP servers in text-only mode' +
+            (Array.isArray(servers.data) && servers.data.length
+              ? ': ' + servers.data.map((row) => string(object(row).name) || 'unnamed').join(', ')
+              : '.'),
         );
       context.setState({ threadId });
       const startedTurn = object(
@@ -273,7 +391,7 @@ export class CodexAdapter implements AgentAdapter {
       context.signal.removeEventListener('abort', cancel);
       removeNotifications();
       removeFatal();
-      await rpc.close();
+      await child.close();
     }
   }
 }

@@ -46,7 +46,8 @@ lines.on('line', (line) => {
         assert.ok(!JSON.stringify(message).includes('codex-external-key'));
       }
       if (message.method === 'thread/start') assert.deepEqual(message.params.environments, []);
-      assert.deepEqual(message.params.config.mcp_servers, {});
+      for (const server of Object.values(message.params.config.mcp_servers))
+        assert.deepEqual(server, { enabled: false });
       assert.equal(message.params.config.features.shell_tool, false);
       return send({
         id: message.id,
