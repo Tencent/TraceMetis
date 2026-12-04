@@ -61,14 +61,25 @@ https://github.com/user-attachments/assets/bdd85e58-034b-4754-8cfa-02f6ab18b7c3
 </details>
 </details>
 
-### Watch the Goal Tree Grow
+<table>
+  <tr>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/841ac6a2-c720-4cf2-9291-b3bf80da4282"><img alt="All blocks collapsed: the session's top-level goals at a glance" src="https://github.com/user-attachments/assets/841ac6a2-c720-4cf2-9291-b3bf80da4282" width="290"></a><br><sub><b>The whole run</b> · top-level goals only</sub></td>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/5c063231-6b50-4f22-81c5-ed00fad99d79"><img alt="Auto level: the goal tree unfolded where it fits" src="https://github.com/user-attachments/assets/5c063231-6b50-4f22-81c5-ed00fad99d79" width="290"></a><br><sub><b>The goal tree</b> · flagged and changed blocks first</sub></td>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/4777be02-e828-41e1-9d91-868b278ed047"><img alt="Detail card for Fix checkbox layout beside the tree" src="https://github.com/user-attachments/assets/4777be02-e828-41e1-9d91-868b278ed047" width="290"></a><br><sub><b>The evidence</b> · click a block to open its card</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>Watch the Goal Tree Grow</b></summary>
 
 <img alt="Replay of batches 1 to 23: each frame marks what that batch changed—green rings on new blocks, blue rings, badges, and highlighted text on updated ones" src="https://github.com/user-attachments/assets/d9c8ed4c-3037-494f-9973-15edaf3ce81b" width="880">
 
 <sub>Batches 1 → 23 of one Cursor session. Each frame marks what that batch changed: green rings for new blocks; blue rings, badges, and highlighted text for updated ones.</sub>
 
+</details>
+
 <details>
-<summary><b>More views</b></summary>
+<summary><b>More Views</b></summary>
 
 <table>
   <tr>

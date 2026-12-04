@@ -61,11 +61,22 @@ https://github.com/user-attachments/assets/404bad1b-e044-4824-9e5d-3790a638ad4a
 </details>
 </details>
 
-### 看目标树一步步长出来
+<table>
+  <tr>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/6bbe8cea-1128-4b07-9db1-0beb50c8b2b2"><img alt="全部折叠：一眼看清会话的顶层目标" src="https://github.com/user-attachments/assets/6bbe8cea-1128-4b07-9db1-0beb50c8b2b2" width="290"></a><br><sub><b>整个运行</b> · 只看顶层目标</sub></td>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/a067c40d-35cc-4224-bfd3-aa09887caea2"><img alt="自动层级：放得下的地方展开目标树" src="https://github.com/user-attachments/assets/a067c40d-35cc-4224-bfd3-aa09887caea2" width="290"></a><br><sub><b>目标树</b> · 优先展开有问题和有变化的块</sub></td>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/3f8862b9-659a-401d-afa8-ff4277e3475f"><img alt="“修复勾选框布局”的详情卡显示在树旁" src="https://github.com/user-attachments/assets/3f8862b9-659a-401d-afa8-ff4277e3475f" width="290"></a><br><sub><b>证据</b> · 点击块即可打开详情卡</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>看目标树一步步长出来</b></summary>
 
 <img alt="第 1 到第 23 批的回放：每一帧标出这一批的变化——新块是绿色描边，更新的块是蓝色描边、徽标和高亮文字" src="https://github.com/user-attachments/assets/cfb2cc28-8c2c-4986-98c2-c62e559c7426" width="880">
 
 <sub>一个 Cursor 会话的第 1 → 23 批。每一帧标出这一批的变化：新块是绿色描边；更新的块是蓝色描边、徽标和高亮文字。</sub>
+
+</details>
 
 <details>
 <summary><b>更多展示</b></summary>
