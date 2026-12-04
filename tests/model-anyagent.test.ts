@@ -672,6 +672,11 @@ test('unreachable endpoints and refused keys are told apart from other failures,
     ['Upstream answered 503 Service Unavailable ' + secret, 'unavailable'],
     ['401 Unauthorized for bearer ' + secret, 'authentication-rejected'],
     ['Pi response stopped with length. ' + secret, 'output-limit'],
+    [
+      "Tencent: an empty reply (the model answered nothing; try again) — cut at its length, the whole output spent on reasoning (the request's limit was 8000 tokens: raise max_tokens in the agent, or ask for less reasoning) " +
+        secret,
+      'output-limit',
+    ],
   ];
   for (const [message, code] of cases) {
     let recorded: AgentCall | undefined;

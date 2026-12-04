@@ -92,11 +92,17 @@ const DETAIL_OPTIONS: readonly ConfigOption[] = localized(() => [
   },
 ]);
 const BUDGET_NAMES: readonly BudgetName[] = ['goals', 'presentation'];
-const BUDGET_FIELDS: readonly BudgetField[] = [
+type BudgetTableField = 'maxModelCalls' | 'maxInputTokens' | 'maxOutputTokens' | 'maxRepairRounds';
+const BUDGET_TABLE_FIELDS: readonly BudgetTableField[] = [
   'maxModelCalls',
   'maxInputTokens',
   'maxOutputTokens',
   'maxRepairRounds',
+];
+const BUDGET_FIELDS: readonly BudgetField[] = [
+  ...BUDGET_TABLE_FIELDS,
+  'maxCallOutputTokens',
+  'retryOutputTokens',
 ];
 const BUDGET_ROWS: Record<BudgetName, { label: string; description: string }> = localized(() => ({
   goals: {
@@ -108,7 +114,7 @@ const BUDGET_ROWS: Record<BudgetName, { label: string; description: string }> = 
     description: t('settings.budget.presentation.help'),
   },
 }));
-const BUDGET_COLUMNS: Record<BudgetField, string> = localized(() => ({
+const BUDGET_COLUMNS: Record<BudgetTableField, string> = localized(() => ({
   maxModelCalls: t('settings.budget.maxModelCalls'),
   maxInputTokens: t('settings.budget.maxInputTokens'),
   maxOutputTokens: t('settings.budget.maxOutputTokens'),
@@ -220,6 +226,13 @@ function inputOf(draft: Draft, view: ConfigView): ConfigInput {
   };
 }
 
+function effectiveCallOutput(draft: Draft, view: ConfigView): number {
+  const fallback = view.options.budgets.presentation?.maxCallOutputTokens ?? 8000;
+  const value = (draft.budgets.presentation.maxCallOutputTokens ?? '').trim();
+  const { min, max } = view.options.outputTokenRange;
+  return /^\d+$/.test(value) && +value >= min && +value <= max ? Number(value) : fallback;
+}
+
 function problems(
   draft: Draft,
   providers: readonly string[],
@@ -240,10 +253,30 @@ function problems(
   if (fewest && (!/^\d+$/.test(fewest) || !Number.isSafeInteger(Number(fewest))))
     errors.set('scan.moreActionsThan', t('settings.error.atLeast', { least: 0 }));
   if (!agents.length) errors.set('scan.agents', t('settings.error.oneAgent'));
+  const { min: outputMin, max: outputMax } = view.options.outputTokenRange;
+  const callOutput = effectiveCallOutput(draft, view);
   for (const b of BUDGET_NAMES)
     for (const [f, value] of Object.entries(draft.budgets[b])) {
-      const least = f === 'maxRepairRounds' ? 0 : 1;
       const text = value.trim();
+      if (!text) continue;
+      if (f === 'maxCallOutputTokens' || f === 'retryOutputTokens') {
+        const least = f === 'retryOutputTokens' ? callOutput : outputMin;
+        if (
+          !/^\d+$/.test(text) ||
+          !Number.isSafeInteger(Number(text)) ||
+          +text < least ||
+          +text > outputMax
+        )
+          errors.set(
+            `budget.${b}.${f}`,
+            t('settings.error.between', {
+              least: least.toLocaleString(uiLocale()),
+              most: outputMax.toLocaleString(uiLocale()),
+            }),
+          );
+        continue;
+      }
+      const least = f === 'maxRepairRounds' ? 0 : 1;
       if (text && (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text)) || +text < least))
         errors.set(`budget.${b}.${f}`, t('settings.error.atLeast', { least }));
     }
@@ -400,6 +433,8 @@ export function openSettings(ctx: AppContext, section?: string) {
   );
   /** The text of the open file preview, which `update` keeps current. */
   let previewText: HTMLElement | undefined;
+  /** Updated when the initial detail-card output limit changes, since blank retry follows it. */
+  let retryOutputInput: HTMLInputElement | undefined;
   const filePreview = h(
     'button',
     {
@@ -667,6 +702,8 @@ export function openSettings(ctx: AppContext, section?: string) {
         ? t('settings.source.custom', { agent: AGENT_NAMES[f], folders: custom.join(', ') })
         : t('settings.source.edit', { agent: AGENT_NAMES[f] });
     }
+    if (retryOutputInput)
+      retryOutputInput.placeholder = effectiveCallOutput(draft, view).toLocaleString(uiLocale());
     if (previewText) replace(previewText, highlighted(preview(draft, view, ctx.state)));
     agents?.refresh();
   }
@@ -797,18 +834,18 @@ export function openSettings(ctx: AppContext, section?: string) {
         'div',
         { class: 'budget-row head-row' },
         h('span', null, t('settings.budget.appliesTo')),
-        BUDGET_FIELDS.map((f) => h('span', null, BUDGET_COLUMNS[f])),
+        BUDGET_TABLE_FIELDS.map((f) => h('span', null, BUDGET_COLUMNS[f])),
       ),
-      BUDGET_NAMES.map((b) =>
-        h(
+      BUDGET_NAMES.map((b) => {
+        const row = h(
           'div',
-          { class: 'budget-row' },
+          { class: b === 'presentation' ? 'budget-row has-sub' : 'budget-row' },
           h(
             'div',
             { class: 'stage-name' },
             h('b', null, BUDGET_ROWS[b].label, helpTip(BUDGET_ROWS[b].description)),
           ),
-          BUDGET_FIELDS.map((f) => {
+          BUDGET_TABLE_FIELDS.map((f) => {
             const fallback = defaults[b]?.[f];
             if (fallback === undefined)
               return h(
@@ -833,6 +870,74 @@ export function openSettings(ctx: AppContext, section?: string) {
               error(`budget.${b}.${f}`),
             );
           }),
+        );
+        return b === 'presentation' ? [row, presentationCallLimits()] : row;
+      }),
+    );
+  }
+
+  function presentationCallLimits(): HTMLElement {
+    const d = draft!;
+    const v = view!;
+    const { min, max } = v.options.outputTokenRange;
+    const locale = uiLocale();
+    const range = { least: min.toLocaleString(locale), most: max.toLocaleString(locale) };
+    const callFallback = v.options.budgets.presentation?.maxCallOutputTokens ?? 8000;
+    const callLabel = t('settings.budget.maxCallOutputTokens');
+    const retryLabel = t('settings.budget.retryOutputTokens');
+    const retryInput = text(
+      d.budgets.presentation.retryOutputTokens ?? '',
+      (value) => (d.budgets.presentation.retryOutputTokens = value),
+      {
+        class: 'count-input',
+        inputmode: 'numeric',
+        placeholder: effectiveCallOutput(d, v).toLocaleString(locale),
+        'aria-label': t('settings.budget.cell', {
+          field: retryLabel,
+          row: BUDGET_ROWS.presentation.label,
+        }),
+      },
+    ) as HTMLInputElement;
+    retryOutputInput = retryInput;
+    return h(
+      'div',
+      { class: 'budget-sub' },
+      h(
+        'div',
+        { class: 'budget-sub-list' },
+        h(
+          'div',
+          { class: 'budget-sub-item' },
+          h(
+            'label',
+            null,
+            callLabel,
+            helpTip(t('settings.budget.maxCallOutputTokens.help', range)),
+          ),
+          h(
+            'div',
+            null,
+            text(
+              d.budgets.presentation.maxCallOutputTokens ?? '',
+              (value) => (d.budgets.presentation.maxCallOutputTokens = value),
+              {
+                class: 'count-input',
+                inputmode: 'numeric',
+                placeholder: callFallback.toLocaleString(locale),
+                'aria-label': t('settings.budget.cell', {
+                  field: callLabel,
+                  row: BUDGET_ROWS.presentation.label,
+                }),
+              },
+            ),
+            error('budget.presentation.maxCallOutputTokens'),
+          ),
+        ),
+        h(
+          'div',
+          { class: 'budget-sub-item' },
+          h('label', null, retryLabel, helpTip(t('settings.budget.retryOutputTokens.help', range))),
+          h('div', null, retryInput, error('budget.presentation.retryOutputTokens')),
         ),
       ),
     );

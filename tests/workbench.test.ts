@@ -834,17 +834,23 @@ test('the configuration editor shows, replaces and clears budgets and the detail
   assert.deepEqual(view.budgets, { presentation: { maxInputTokens: 9_000_000 } });
   assert.equal(view.options.budgets.goals?.maxRepairRounds, undefined);
   assert.equal(view.options.budgets.presentation?.maxRepairRounds, 1);
+  assert.equal(view.options.budgets.presentation?.maxCallOutputTokens, 8000);
+  assert.equal(view.options.budgets.presentation?.retryOutputTokens, 8000);
+  assert.deepEqual(view.options.outputTokenRange, { min: 100, max: 32000 });
   assert.deepEqual(view.concurrency, { scan: 12 });
   assert.deepEqual(view.options.concurrency.defaults, { scan: 8, analyses: 2, details: 2 });
 
   view = await saveConfigView(path, {
     ...form,
     details: 'all',
-    budgets: { goals: { maxOutputTokens: 800_000 }, presentation: { maxRepairRounds: 0 } },
+    budgets: {
+      goals: { maxOutputTokens: 800_000 },
+      presentation: { maxRepairRounds: 0, maxCallOutputTokens: 16_000, retryOutputTokens: 24_000 },
+    },
   });
   assert.deepEqual(view.budgets, {
     goals: { maxOutputTokens: 800_000 },
-    presentation: { maxRepairRounds: 0 },
+    presentation: { maxRepairRounds: 0, maxCallOutputTokens: 16_000, retryOutputTokens: 24_000 },
   });
   assert.equal(view.details, 'all');
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).budgets, view.budgets);
@@ -858,6 +864,10 @@ test('the configuration editor shows, replaces and clears budgets and the detail
   for (const budgets of [
     { goals: { maxRepairRounds: 2 } },
     { goals: { maxModelCalls: 0 } },
+    { goals: { maxCallOutputTokens: 16_000 } },
+    { presentation: { maxCallOutputTokens: 50 } },
+    { presentation: { retryOutputTokens: 40_000 } },
+    { presentation: { maxCallOutputTokens: 16_000, retryOutputTokens: 12_000 } },
     { present: { maxModelCalls: 5 } },
   ])
     await assert.rejects(saveConfigView(path, { ...form, budgets }), /budget/i);

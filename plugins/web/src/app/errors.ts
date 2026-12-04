@@ -57,7 +57,7 @@ const RULES: readonly Rule[] = [
     () => ({ id: 'restart' }),
   ],
   [
-    /exceeded the requested output (?:limit|token budget)(?: \((\d+) tokens\))?/i,
+    /(?:exceeded the requested output (?:limit|token budget)|reached the output token limit[^(\n]*)(?:\s*\((?:requested at most )?(\d+) tokens\))?/i,
     (m) => ({ id: 'outputLimit', params: { tokens: tokens(m[1]) } }),
   ],
   [/omitted (?:valid )?token usage/i, () => ({ id: 'noUsage' })],

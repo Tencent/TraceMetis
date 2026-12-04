@@ -6643,6 +6643,11 @@ body.static .page.page-analysis {
   border-bottom: 1px solid var(--border);
 }
 
+.budget-row.has-sub {
+  border-bottom: 0;
+  padding-bottom: 6px;
+}
+
 .budget-row.head-row {
   padding: 6px 0;
   font-size: 11px;
@@ -6659,6 +6664,41 @@ body.static .page.page-analysis {
 
 .budget-none {
   padding-left: 4px;
+}
+
+.budget-sub {
+  padding: 2px 0 11px;
+  border-bottom: 1px solid var(--border);
+}
+
+.budget-sub-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  align-items: flex-start;
+  margin-left: 10px;
+  padding: 4px 0 4px 14px;
+  border-left: 2px solid var(--border);
+}
+
+.budget-sub-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.budget-sub-item > label {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--muted);
+  padding-top: 7px;
+  white-space: nowrap;
+}
+
+.budget-sub-item input.count-input {
+  width: 104px;
+  font-variant-numeric: tabular-nums;
 }
 
 .inline.tight {

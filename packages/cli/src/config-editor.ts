@@ -19,7 +19,9 @@ import {
   DEFAULT_SCAN,
   MAX_CONCURRENCY,
   MAX_SCAN_DAYS,
+  OUTPUT_TOKEN_RANGE,
   STAGES,
+  checkPresentationBudget,
   emptyConfig,
   readConfig,
   setConfigValue,
@@ -31,6 +33,7 @@ import {
 
 const options: ConfigView['options'] = {
   budgets: DEFAULT_BUDGETS,
+  outputTokenRange: OUTPUT_TOKEN_RANGE,
   concurrency: { defaults: DEFAULT_CONCURRENCY, max: MAX_CONCURRENCY },
   scan: { ...DEFAULT_SCAN, maxDays: MAX_SCAN_DAYS },
   agents: [
@@ -220,10 +223,16 @@ export async function saveConfigView(path: string, input: ConfigInput): Promise<
     if (input.budgets === undefined) config.budgets = old.budgets;
     else if (!input.budgets || typeof input.budgets !== 'object')
       throw new HostError('budgets: expected an object of limits');
-    else
+    else {
       for (const [name, fields] of Object.entries(input.budgets))
         for (const [field, value] of Object.entries(fields ?? {}))
           apply(config, `budget.${name}.${field}`, value);
+      try {
+        checkPresentationBudget(config);
+      } catch (error) {
+        throw new HostError(`budget.presentation.retryOutputTokens: ${(error as Error).message}`);
+      }
+    }
     if (input.concurrency === undefined) config.concurrency = old.concurrency;
     else if (!input.concurrency || typeof input.concurrency !== 'object')
       throw new HostError('concurrency: expected an object of numbers');

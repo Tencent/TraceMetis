@@ -1,6 +1,11 @@
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import {
+  DEFAULT_MAX_OUTPUT_TOKENS,
+  MAX_OUTPUT_TOKENS,
+  MIN_OUTPUT_TOKENS,
+} from '@tracemetis/presentation';
 import { AGENT_FORMATS, type AgentFormat } from '@tracemetis/web';
 import type { CliOutput } from './index.js';
 
@@ -50,9 +55,15 @@ const budgetFields = [
   'maxInputTokens',
   'maxOutputTokens',
   'maxRepairRounds',
+  'maxCallOutputTokens',
+  'retryOutputTokens',
 ] as const;
 type BudgetField = (typeof budgetFields)[number];
 export type BudgetSetting = Partial<Record<BudgetField, number>>;
+export const OUTPUT_TOKEN_RANGE = {
+  min: MIN_OUTPUT_TOKENS,
+  max: MAX_OUTPUT_TOKENS,
+} as const;
 /** Goal analysis takes its repair rounds from `--rounds`. */
 export const DEFAULT_BUDGETS = {
   goals: { maxModelCalls: 40, maxInputTokens: 4_000_000, maxOutputTokens: 400_000 },
@@ -61,6 +72,8 @@ export const DEFAULT_BUDGETS = {
     maxInputTokens: 6_000_000,
     maxOutputTokens: 500_000,
     maxRepairRounds: 1,
+    maxCallOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS,
+    retryOutputTokens: DEFAULT_MAX_OUTPUT_TOKENS,
   },
 } as const satisfies Record<BudgetName, BudgetSetting>;
 
@@ -164,9 +177,28 @@ export function budgetOf<B extends BudgetName>(
   config: UserConfig,
   name: B,
 ): { [K in keyof (typeof DEFAULT_BUDGETS)[B]]: number } {
-  return { ...DEFAULT_BUDGETS[name], ...config.budgets[name] } as {
+  const merged = { ...DEFAULT_BUDGETS[name], ...config.budgets[name] };
+  if (
+    name === 'presentation' &&
+    config.budgets.presentation?.retryOutputTokens === undefined &&
+    config.budgets.presentation?.maxCallOutputTokens !== undefined
+  ) {
+    (merged as { retryOutputTokens: number }).retryOutputTokens =
+      config.budgets.presentation.maxCallOutputTokens;
+  }
+  return merged as {
     [K in keyof (typeof DEFAULT_BUDGETS)[B]]: number;
   };
+}
+
+export function checkPresentationBudget(config: UserConfig): void {
+  const presentation = config.budgets.presentation;
+  if (!presentation || presentation.retryOutputTokens === undefined) return;
+  const base = presentation.maxCallOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS;
+  if (presentation.retryOutputTokens < base)
+    throw new Error(
+      `budget.presentation.retryOutputTokens must be at least ${base} (maxCallOutputTokens)`,
+    );
 }
 
 export const CONFIG_NAME = /^[a-zA-Z][\w-]{0,63}$/;
@@ -258,6 +290,8 @@ function keyPath(key: string): Path {
       const field = pick(budgetFields, last);
       if (budget === 'goals' && field === 'maxRepairRounds')
         throw new Error('Goal analysis sets its repair rounds with --rounds');
+      if (budget === 'goals' && (field === 'maxCallOutputTokens' || field === 'retryOutputTokens'))
+        throw new Error('Only budget.presentation sets per-call output token limits');
       if (budget && field) return { kind: 'budget', name: budget, field };
     }
   }
@@ -355,6 +389,18 @@ const whole = (value: unknown) =>
 /** A whole number, from JSON or from the command line. */
 function limit(path: Path & { kind: 'budget' }, value: unknown): number {
   const n = whole(value);
+  if (path.field === 'maxCallOutputTokens' || path.field === 'retryOutputTokens') {
+    if (
+      typeof n !== 'number' ||
+      !Number.isSafeInteger(n) ||
+      n < MIN_OUTPUT_TOKENS ||
+      n > MAX_OUTPUT_TOKENS
+    )
+      throw new Error(
+        `${label(path)} must be a whole number from ${MIN_OUTPUT_TOKENS} to ${MAX_OUTPUT_TOKENS}`,
+      );
+    return n;
+  }
   const least = path.field === 'maxRepairRounds' ? 0 : 1;
   if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < least)
     throw new Error(`${label(path)} must be a whole number of at least ${least}`);
@@ -615,6 +661,7 @@ async function readConfigFile(
             for (const [field, value] of Object.entries(entry))
               setPath(config, keyPath(`budget.${name}.${field}`), value);
           }
+          checkPresentationBudget(config);
           break;
         case 'concurrency':
           if (!object(v)) throw fail('concurrency');
@@ -772,8 +819,13 @@ export function unsetConfigValue(config: UserConfig, key: string): boolean {
 function update(key: string, value: string | undefined): Promise<boolean> {
   return writeConfig(defaultConfigPath(), (config) => {
     const path = keyPath(key);
-    if (value === undefined) return unsetPath(config, path);
+    if (value === undefined) {
+      const removed = unsetPath(config, path);
+      if (removed) checkPresentationBudget(config);
+      return removed;
+    }
     setPath(config, path, value);
+    checkPresentationBudget(config);
     return true;
   });
 }

@@ -417,9 +417,19 @@ test('a failed card is retried in the same run, then skipped so the other cards 
   // The retry gets the larger cap, less the one token the first reply spent.
   assert.equal(model.calls[2]!.request.maxOutputTokens, context.budget.maxOutputTokens - 1);
   const report = async () => JSON.parse(await readFile(join(dir, 'n/report.json'), 'utf8'));
-  const failed = { id: 'n1', target: 'g', attempts: 2, message: 'truncated again' };
+  const failed = {
+    id: 'n1',
+    target: 'g',
+    attempts: 2,
+    message: 'questions failed (output limit 9999 tokens): truncated again',
+  };
   assert.deepEqual((await report()).errors, [failed]);
   assert.deepEqual((await readdir(join(dir, 'n/n1'))).sort(), ['attempt-001', 'attempt-002']);
+  const failureRecord = JSON.parse(
+    await readFile(join(dir, 'n/n1/attempt-002/01-questions.failure.json'), 'utf8'),
+  );
+  assert.equal(failureRecord.phase, 'questions');
+  assert.equal(failureRecord.maxOutputTokens, context.budget.maxOutputTokens - 1);
 
   // A run for the other card keeps reporting the failed one; asking for it again retries it.
   const display = { ...data, 'presentation.display': base };
@@ -436,6 +446,58 @@ test('a failed card is retried in the same run, then skipped so the other cards 
   );
   assert.ok(fixed.nodes.every((n) => n.sections.length > 0));
   assert.deepEqual((await report()).errors, []);
+});
+test('raising per-call output limits applies to new attempts while keeping already accepted cards', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'presentation-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { data, base, context } = twoNodes();
+  const bigBudget = { ...context, budget: { ...context.budget, maxOutputTokens: 60_000 } };
+  const display = { ...data, 'presentation.display': base };
+  const first = fake([
+    qs,
+    card,
+    restructured,
+    new Error('cut at its length'),
+    new Error('still cut'),
+  ]);
+  await generateDetails(
+    {
+      ...parseConfig({ model: 'test', directory: dir, concurrency: 1 }),
+      directory: join(dir, 'nodes'),
+    },
+    first.provider,
+    display,
+    bigBudget,
+  );
+  assert.equal(first.calls[0]!.request.maxOutputTokens, 8000);
+  assert.equal(first.calls[3]!.request.maxOutputTokens, 8000);
+
+  // Resuming with higher initial and retry caps reuses the finished card and raises the cap on the missing one.
+  const resumed = fake([qs, card, restructured]);
+  await generateDetails(
+    {
+      ...parseConfig({
+        model: 'test',
+        directory: dir,
+        concurrency: 1,
+        maxOutputTokens: 16_000,
+        retryOutputTokens: 24_000,
+      }),
+      directory: join(dir, 'nodes'),
+    },
+    resumed.provider,
+    display,
+    bigBudget,
+  );
+  assert.equal(
+    resumed.calls.length,
+    3,
+    'the already accepted card is reused without calling the model',
+  );
+  assert.deepEqual(
+    resumed.calls.map((c) => c.request.maxOutputTokens),
+    [24_000, 24_000, 24_000],
+  );
 });
 test('a spent budget stops the run and leaves the cards not written yet for a resume', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'presentation-'));

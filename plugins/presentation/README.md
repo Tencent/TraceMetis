@@ -23,10 +23,11 @@ the audit directory; the host must serialize writers to it. Cards are independen
 `concurrency` of them are written at once: 2 by default (maximum 8). A run that spends its
 budget stops at once: the cards not written yet are neither attempted nor reported as failed,
 so a resume, which starts with a fresh budget, writes them. Output limits default to 8,000
-tokens per call. An explicitly
+tokens per call (configurable from 100 to 32,000 via `maxOutputTokens`,
+`--max-output-tokens`, or `budget.presentation.maxCallOutputTokens`). An explicitly
 larger `retryOutputTokens` cap (at most 32,000) applies only to new attempts of
-incomplete jobs; completed results remain reusable. The CLI exposes this as
-`--retry-output-tokens` for recovery. The CLI registers
+incomplete jobs; completed results remain reusable. The CLI also exposes
+`--retry-output-tokens` and `budget.presentation.retryOutputTokens` for recovery. The CLI registers
 the stages explicitly; general plugin configuration loading is still separate
 work. The CLI binds AnyAgent; embedding hosts may inject another provider with
 `openConversation(context)`.

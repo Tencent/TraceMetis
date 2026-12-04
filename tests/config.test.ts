@@ -133,14 +133,35 @@ test('budgets are whole-number limits over the defaults', async (t) => {
     maxInputTokens: 9_000_000,
     maxOutputTokens: 500_000,
     maxRepairRounds: 0,
+    maxCallOutputTokens: 8000,
+    retryOutputTokens: 8000,
   });
   assert.deepEqual(budgetOf(read, 'goals'), {
     maxModelCalls: 60,
     maxInputTokens: 4_000_000,
     maxOutputTokens: 400_000,
   });
+  assert.equal((await config('budget.presentation.maxCallOutputTokens', '16000')).code, 0);
+  assert.equal(budgetOf(await readConfig(file), 'presentation').maxCallOutputTokens, 16000);
+  assert.equal(
+    budgetOf(await readConfig(file), 'presentation').retryOutputTokens,
+    16000,
+    'retry limit follows the initial limit when unset',
+  );
+  assert.equal((await config('budget.presentation.retryOutputTokens', '12000')).code, 1);
+  assert.equal((await config('budget.presentation.retryOutputTokens', '24000')).code, 0);
+  assert.equal(budgetOf(await readConfig(file), 'presentation').retryOutputTokens, 24000);
+  assert.equal((await config('budget.presentation.maxCallOutputTokens', '28000')).code, 1);
+  assert.equal((await config('budget.presentation.maxCallOutputTokens', '99')).code, 1);
+  assert.equal((await config('budget.presentation.retryOutputTokens', '32001')).code, 1);
+  assert.equal((await config('budget.goals.maxCallOutputTokens', '12000')).code, 1);
   assert.equal((await config('unset', 'budget.goals.maxModelCalls')).code, 0);
   await writeFile(file, '{"budgets":{"presentation":{"maxInputTokens":"many"}}}');
+  assert.equal((await config('list')).code, 1);
+  await writeFile(
+    file,
+    '{"budgets":{"presentation":{"maxCallOutputTokens":16000,"retryOutputTokens":12000}}}',
+  );
   assert.equal((await config('list')).code, 1);
 });
 

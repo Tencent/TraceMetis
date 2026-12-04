@@ -531,7 +531,12 @@ export type Prefill = 'last' | 'settings';
 /** `goals` limits each caller of a goal batch; `presentation` one detail-card run. */
 export type BudgetName = 'goals' | 'presentation';
 export type BudgetField =
-  'maxModelCalls' | 'maxInputTokens' | 'maxOutputTokens' | 'maxRepairRounds';
+  | 'maxModelCalls'
+  | 'maxInputTokens'
+  | 'maxOutputTokens'
+  | 'maxRepairRounds'
+  | 'maxCallOutputTokens'
+  | 'retryOutputTokens';
 export type Budgets = Readonly<
   Partial<Record<BudgetName, Readonly<Partial<Record<BudgetField, number>>>>>
 >;
@@ -619,6 +624,8 @@ export interface ConfigView {
   readonly options: {
     /** The default limits; a field a budget lacks does not apply to it. */
     readonly budgets: Budgets;
+    /** Allowed range for per-call presentation output token limits. */
+    readonly outputTokenRange: { readonly min: number; readonly max: number };
     readonly concurrency: {
       readonly defaults: Readonly<Record<ConcurrencyName, number>>;
       readonly max: Readonly<Record<ConcurrencyName, number>>;

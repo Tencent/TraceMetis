@@ -23,7 +23,7 @@ import {
   stageFlags,
 } from './analyze.js';
 import { agentIdentity, resolveAgents, serviceBindings } from './agents.js';
-import { runPresentation } from './presentation.js';
+import { presentationOutputLimits, runPresentation } from './presentation.js';
 import { readStandards } from './standards.js';
 import { writeJson, writeText } from './goal-run.js';
 import { goalReadOffset, sourceDirectory, writeAnalysisPage } from './analysis-files.js';
@@ -37,7 +37,7 @@ const usage = `Usage: tracemetis analyze <${FORMAT_USAGE}> <trace.jsonl> --out <
   [--<stage>-effort <effort>]   with <stage> label, organize, name or present
   [--material <file>] [--standards-dir <directory>] [--rounds 3]
   [--no-reorg] [--compact-window 36] [--batch-min 22] [--batch-max 34]
-  [--concurrency 2] [--state-dir <directory>] [--resume] [--retry-output-tokens <limit>]
+  [--concurrency 2] [--state-dir <directory>] [--resume] [--max-output-tokens <limit>] [--retry-output-tokens <limit>]
   [--watch [--poll-ms 1000] | --finish] [--language en|zh] [--no-web] [--port <port>]
   [--no-details] [--details all|<goal or constraint ID>]... [--resume --details-only]
 
@@ -294,6 +294,7 @@ export async function runAnalysis(
           'batch-max': { type: 'string', default: '34' },
           concurrency: { type: 'string' },
           'state-dir': { type: 'string' },
+          'max-output-tokens': { type: 'string' },
           'retry-output-tokens': { type: 'string' },
           watch: { type: 'boolean' },
           finish: { type: 'boolean' },
@@ -384,11 +385,16 @@ export async function runAnalysis(
       throw new Error(
         '--batch-min and --batch-max must be integers with 1 ≤ --batch-min ≤ --batch-max',
       );
+    const limits = presentationOutputLimits(config, {
+      maxOutputTokens: v['max-output-tokens'],
+      retryOutputTokens: v['retry-output-tokens'],
+    });
     presentationConfig({
       model: stages.present.model,
       directory: 'preflight',
       concurrency: Number(concurrency),
-      ...(v['retry-output-tokens'] ? { retryOutputTokens: Number(v['retry-output-tokens']) } : {}),
+      maxOutputTokens: limits.maxOutputTokens,
+      retryOutputTokens: limits.retryOutputTokens,
     });
 
     // Freeze reference documents before the first model call. Downstream stages read these
@@ -654,7 +660,12 @@ export async function runAnalysis(
         ...stateArgs,
         ...materialArgs,
         ...(await sourceDirectory(directory).then((dir) => (dir ? ['--source-dir', dir] : []))),
-        ...(v['retry-output-tokens'] ? ['--retry-output-tokens', v['retry-output-tokens']] : []),
+        ...(v['max-output-tokens'] !== undefined
+          ? ['--max-output-tokens', v['max-output-tokens']]
+          : []),
+        ...(v['retry-output-tokens'] !== undefined
+          ? ['--retry-output-tokens', v['retry-output-tokens']]
+          : []),
         ...((await exists(join(presentationDirectory, 'manifest.json'))) ? ['--resume'] : []),
       ],
       presentationOutput,

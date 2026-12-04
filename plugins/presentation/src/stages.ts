@@ -10,7 +10,16 @@ import type {
 import { BudgetExhausted, checkGoals, languageOf, languageRule } from '@tracemetis/core';
 import { PLUGIN_API_VERSION, type PluginDefinition } from '@tracemetis/plugin-sdk';
 import { makeContext, type Inputs } from './context.js';
-import { digest, job, load, save, usage } from './journal.js';
+import {
+  DEFAULT_MAX_OUTPUT_TOKENS,
+  MAX_OUTPUT_TOKENS,
+  MIN_OUTPUT_TOKENS,
+  digest,
+  job,
+  load,
+  save,
+  usage,
+} from './journal.js';
 import { t, type MessageLanguage } from './locales.gen.js';
 import { makePack } from './pack.js';
 import { record, string, display } from './validation.js';
@@ -35,6 +44,8 @@ export interface Config {
   targets?: readonly string[] | undefined;
 }
 
+export { DEFAULT_MAX_OUTPUT_TOKENS, MIN_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS };
+
 /** Whether `targets` asks for the detail card of a node of `snapshot`; every node without them. */
 export function wantsDetail(
   snapshot: Pick<GoalSnapshot, 'sessionId'>,
@@ -57,7 +68,7 @@ export function parseConfig(value: unknown): Config {
     throw new Error('targets must be a list of node IDs');
   const targets = o.targets as string[] | undefined;
   const concurrency = o.concurrency ?? 2,
-    maxOutputTokens = o.maxOutputTokens ?? 8000,
+    maxOutputTokens = o.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
     retryOutputTokens = o.retryOutputTokens ?? maxOutputTokens,
     retries = o.retries ?? 1;
   if (!Number.isSafeInteger(retries) || Number(retries) < 0 || Number(retries) > 5)
@@ -66,16 +77,16 @@ export function parseConfig(value: unknown): Config {
     throw new Error('Concurrency must be 1–8');
   if (
     !Number.isSafeInteger(maxOutputTokens) ||
-    Number(maxOutputTokens) < 100 ||
-    Number(maxOutputTokens) > 32000
+    Number(maxOutputTokens) < MIN_OUTPUT_TOKENS ||
+    Number(maxOutputTokens) > MAX_OUTPUT_TOKENS
   )
-    throw new Error('maxOutputTokens must be 100–32000');
+    throw new Error(`maxOutputTokens must be ${MIN_OUTPUT_TOKENS}–${MAX_OUTPUT_TOKENS}`);
   if (
     !Number.isSafeInteger(retryOutputTokens) ||
     Number(retryOutputTokens) < Number(maxOutputTokens) ||
-    Number(retryOutputTokens) > 32000
+    Number(retryOutputTokens) > MAX_OUTPUT_TOKENS
   )
-    throw new Error('retryOutputTokens must be between maxOutputTokens and 32000');
+    throw new Error(`retryOutputTokens must be between maxOutputTokens and ${MAX_OUTPUT_TOKENS}`);
   return {
     model,
     directory,
