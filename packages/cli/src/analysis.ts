@@ -37,7 +37,7 @@ const usage = `Usage: tracemetis analyze <${FORMAT_USAGE}> <trace.jsonl> --out <
   [--<stage>-effort <effort>]   with <stage> label, organize, name or present
   [--material <file>] [--standards-dir <directory>] [--rounds 3]
   [--no-reorg] [--compact-window 36] [--batch-min 22] [--batch-max 34]
-  [--concurrency 2] [--state-dir <directory>] [--resume] [--max-output-tokens <limit>] [--retry-output-tokens <limit>]
+  [--concurrency 2] [--state-dir <directory>] [--resume] [--call-output-tokens <limit>] [--retry-output-tokens <limit>]
   [--watch [--poll-ms 1000] | --finish] [--language en|zh] [--no-web] [--port <port>]
   [--no-details] [--details all|<goal or constraint ID>]... [--resume --details-only]
 
@@ -294,7 +294,7 @@ export async function runAnalysis(
           'batch-max': { type: 'string', default: '34' },
           concurrency: { type: 'string' },
           'state-dir': { type: 'string' },
-          'max-output-tokens': { type: 'string' },
+          'call-output-tokens': { type: 'string' },
           'retry-output-tokens': { type: 'string' },
           watch: { type: 'boolean' },
           finish: { type: 'boolean' },
@@ -386,7 +386,7 @@ export async function runAnalysis(
         '--batch-min and --batch-max must be integers with 1 ≤ --batch-min ≤ --batch-max',
       );
     const limits = presentationOutputLimits(config, {
-      maxOutputTokens: v['max-output-tokens'],
+      callOutputTokens: v['call-output-tokens'],
       retryOutputTokens: v['retry-output-tokens'],
     });
     presentationConfig({
@@ -660,8 +660,8 @@ export async function runAnalysis(
         ...stateArgs,
         ...materialArgs,
         ...(await sourceDirectory(directory).then((dir) => (dir ? ['--source-dir', dir] : []))),
-        ...(v['max-output-tokens'] !== undefined
-          ? ['--max-output-tokens', v['max-output-tokens']]
+        ...(v['call-output-tokens'] !== undefined
+          ? ['--call-output-tokens', v['call-output-tokens']]
           : []),
         ...(v['retry-output-tokens'] !== undefined
           ? ['--retry-output-tokens', v['retry-output-tokens']]

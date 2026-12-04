@@ -364,7 +364,7 @@ test('an interrupted presentation resumes without repeating goal analysis or nam
   assert.equal(stopped.phase, 'presentation');
   assert.match(
     stopped.error,
-    /^Presentation failed: 1 of \d+ detail cards failed, first n\d+: card failed \(output limit 8000 tokens\): claude SDK run failed .*\. See presentation\/ and use --resume\.$/s,
+    /^Presentation failed: 1 of \d+ detail cards failed, first n\d+: claude SDK run failed .*\. See presentation\/ and use --resume\.$/s,
     'the error names the failed card and its cause',
   );
   await assert.rejects(readFile(join(f.out, 'session.html')), /ENOENT/);
@@ -467,7 +467,7 @@ test('detail-card per-call output limits come from settings and CLI flags', asyn
   const f2 = await fixture(t);
   f2.model.fail('card', 1);
   assert.equal(
-    await f2.run(['--max-output-tokens', '12000', '--retry-output-tokens', '24000']),
+    await f2.run(['--call-output-tokens', '12000', '--retry-output-tokens', '24000']),
     0,
     f2.errors(),
   );

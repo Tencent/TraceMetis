@@ -677,6 +677,11 @@ test('unreachable endpoints and refused keys are told apart from other failures,
         secret,
       'output-limit',
     ],
+    ['400 Bad Request: max_tokens (16000) exceeds the model limit of 8192 ' + secret, 'backend'],
+    [
+      '429: Number of request output tokens has exceeded your per-minute rate limit ' + secret,
+      'backend',
+    ],
   ];
   for (const [message, code] of cases) {
     let recorded: AgentCall | undefined;

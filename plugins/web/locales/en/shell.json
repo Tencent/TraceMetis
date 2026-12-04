@@ -26,7 +26,7 @@
   "shell.error.restart.hint": "Restart tracemetis web, then start the analysis again.",
   "shell.error.restart.badge": "restart needed",
   "shell.error.outputLimit.text": "The model's answer ran past its output limit{tokens}.",
-  "shell.error.outputLimit.hint": "Continue to try again. If it keeps happening, raise the detail card per-call output limit or choose a model with a larger output limit in Settings.",
+  "shell.error.outputLimit.hint": "Continue to try again. If it keeps happening, choose a model with a larger output limit for this stage in Settings, or, for detail cards, raise their per-call output limit.",
   "shell.error.outputLimit.advice": "If it keeps happening, raise the detail card per-call output limit or choose a model with a larger output limit in Settings.",
   "shell.error.outputLimit.badge": "output limit",
   "shell.error.noUsage.text": "The model answered without reporting its token usage, so the answer could not be counted against the budget.",

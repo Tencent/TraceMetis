@@ -31,7 +31,7 @@ test('the web app explains the errors analyses stop with', () => {
   assert.equal(cards.cause, 'output limit');
 
   const reasoningLimit = explainError(
-    'TraceMetis: Presentation failed: 1 of 1 detail cards failed, first n11: restructure failed (output limit 8000 tokens): pi SDK run failed (196dcd18): The model reached the output token limit before finishing its answer (requested at most 8000 tokens). Private journal: /home/a/.tracemetis/agents/pi/sessions/a396.jsonl; see /home/a/run/presentation/nodes/report.json and resume the run. See presentation/ and use --resume.',
+    'TraceMetis: Presentation failed: 1 of 1 detail cards failed, first n11: pi SDK run failed (196dcd18): The model reached the output token limit before finishing its answer (requested at most 8000 tokens). Private journal: /home/a/.tracemetis/agents/pi/sessions/a396.jsonl; see /home/a/run/presentation/nodes/report.json and resume the run. See presentation/ and use --resume.',
   );
   assert.equal(
     reasoningLimit.text,

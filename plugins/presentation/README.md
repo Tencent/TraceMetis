@@ -24,7 +24,7 @@ the audit directory; the host must serialize writers to it. Cards are independen
 budget stops at once: the cards not written yet are neither attempted nor reported as failed,
 so a resume, which starts with a fresh budget, writes them. Output limits default to 8,000
 tokens per call (configurable from 100 to 32,000 via `maxOutputTokens`,
-`--max-output-tokens`, or `budget.presentation.maxCallOutputTokens`). An explicitly
+`--call-output-tokens`, or `budget.presentation.maxCallOutputTokens`). An explicitly
 larger `retryOutputTokens` cap (at most 32,000) applies only to new attempts of
 incomplete jobs; completed results remain reusable. The CLI also exposes
 `--retry-output-tokens` and `budget.presentation.retryOutputTokens` for recovery. The CLI registers

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -417,12 +418,7 @@ test('a failed card is retried in the same run, then skipped so the other cards 
   // The retry gets the larger cap, less the one token the first reply spent.
   assert.equal(model.calls[2]!.request.maxOutputTokens, context.budget.maxOutputTokens - 1);
   const report = async () => JSON.parse(await readFile(join(dir, 'n/report.json'), 'utf8'));
-  const failed = {
-    id: 'n1',
-    target: 'g',
-    attempts: 2,
-    message: 'questions failed (output limit 9999 tokens): truncated again',
-  };
+  const failed = { id: 'n1', target: 'g', attempts: 2, message: 'truncated again' };
   assert.deepEqual((await report()).errors, [failed]);
   assert.deepEqual((await readdir(join(dir, 'n/n1'))).sort(), ['attempt-001', 'attempt-002']);
   const failureRecord = JSON.parse(
@@ -498,6 +494,49 @@ test('raising per-call output limits applies to new attempts while keeping alrea
     resumed.calls.map((c) => c.request.maxOutputTokens),
     [24_000, 24_000, 24_000],
   );
+});
+test('cards accepted by a version that hashed the output limit are reused at a raised limit', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'presentation-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { data, base, context } = twoNodes();
+  const display = { ...data, 'presentation.display': base };
+  const nodes = join(dir, 'nodes');
+  const first = fake([qs, card, restructured, qs, card, restructured]);
+  await generateDetails(
+    { ...parseConfig({ model: 'test', directory: dir, concurrency: 1 }), directory: nodes },
+    first.provider,
+    display,
+    context,
+  );
+  const sha256 = (value: unknown) =>
+    createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const cards = (await readdir(nodes, { withFileTypes: true })).filter((e) => e.isDirectory());
+  assert.equal(cards.length, 2);
+  for (const { name } of cards) {
+    const path = (file: string) => join(nodes, name, file);
+    const accepted = JSON.parse(await readFile(path('accepted.json'), 'utf8'));
+    const { input } = JSON.parse(await readFile(path('attempt-001/input.json'), 'utf8'));
+    const request = JSON.parse(
+      await readFile(path('attempt-001/01-questions.request.json'), 'utf8'),
+    );
+    const system = request.messages[0]?.role === 'system' ? request.messages[0].content : undefined;
+    // Earlier versions hashed the input with the 8,000-token default limit.
+    const legacy = sha256({ input, model: request.model, system, outputLimit: 8000 });
+    assert.notEqual(legacy, accepted.inputHash);
+    await writeFile(path('accepted.json'), JSON.stringify({ ...accepted, inputHash: legacy }));
+  }
+
+  const resumed = fake([]);
+  await generateDetails(
+    {
+      ...parseConfig({ model: 'test', directory: dir, concurrency: 1, maxOutputTokens: 16_000 }),
+      directory: nodes,
+    },
+    resumed.provider,
+    display,
+    context,
+  );
+  assert.equal(resumed.calls.length, 0, 'cards accepted before the upgrade are not written again');
 });
 test('a spent budget stops the run and leaves the cards not written yet for a resume', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'presentation-'));

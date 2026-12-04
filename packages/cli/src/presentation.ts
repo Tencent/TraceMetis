@@ -35,16 +35,16 @@ import { resolveAgents, type AgentChoice } from './agents.js';
 import type { CliOutput } from './index.js';
 
 const usage =
-  'Usage: tracemetis generate-presentation <session.goals.json> --actions <actions.jsonl> --out <presentation.json> --run-dir <directory> [--html <session.html>] [--events <events.jsonl>] [--display <display.json>] [--material <file>] [--source-dir <directory>] [--agent claude|codex|pi|cursor|codebuddy|antigravity] [--provider <name>] [--model <model>] [--effort low|medium|high] [--concurrency 2] [--language en|zh] [--details <goal or constraint ID>]... [--no-details] [--state-dir <directory>] [--resume] [--max-output-tokens <limit>] [--retry-output-tokens <limit>]\n\nEvery node gets a detail card unless --details names the ones that do; --no-details writes none. Cards written by an earlier run stay while their node is unchanged. --concurrency cards are written at once: the saved "concurrency.details" setting by default, else 2. --source-dir is the working directory of the agent, which shortens the file paths in the detail material.\n';
+  'Usage: tracemetis generate-presentation <session.goals.json> --actions <actions.jsonl> --out <presentation.json> --run-dir <directory> [--html <session.html>] [--events <events.jsonl>] [--display <display.json>] [--material <file>] [--source-dir <directory>] [--agent claude|codex|pi|cursor|codebuddy|antigravity] [--provider <name>] [--model <model>] [--effort low|medium|high] [--concurrency 2] [--language en|zh] [--details <goal or constraint ID>]... [--no-details] [--state-dir <directory>] [--resume] [--call-output-tokens <limit>] [--retry-output-tokens <limit>]\n\nEvery node gets a detail card unless --details names the ones that do; --no-details writes none. Cards written by an earlier run stay while their node is unchanged. --concurrency cards are written at once: the saved "concurrency.details" setting by default, else 2. --source-dir is the working directory of the agent, which shortens the file paths in the detail material.\n';
 
 export function presentationOutputLimits(
   config: UserConfig,
-  flags: { maxOutputTokens?: string | undefined; retryOutputTokens?: string | undefined },
+  flags: { callOutputTokens?: string | undefined; retryOutputTokens?: string | undefined },
 ): { maxOutputTokens: number; retryOutputTokens: number } {
   const budget = budgetOf(config, 'presentation');
   const maxOutputTokens =
-    flags.maxOutputTokens !== undefined
-      ? Number(flags.maxOutputTokens)
+    flags.callOutputTokens !== undefined
+      ? Number(flags.callOutputTokens)
       : budget.maxCallOutputTokens;
   const retryOutputTokens =
     flags.retryOutputTokens !== undefined
@@ -98,7 +98,7 @@ export async function runPresentation(
           model: { type: 'string' },
           effort: { type: 'string' },
           concurrency: { type: 'string' },
-          'max-output-tokens': { type: 'string' },
+          'call-output-tokens': { type: 'string' },
           'retry-output-tokens': { type: 'string' },
           resume: { type: 'boolean' },
           language: { type: 'string' },
@@ -161,7 +161,7 @@ export async function runPresentation(
       materials[name] = await readFile(path, 'utf8');
     }
     const limits = presentationOutputLimits(config, {
-      maxOutputTokens: v['max-output-tokens'],
+      callOutputTokens: v['call-output-tokens'],
       retryOutputTokens: v['retry-output-tokens'],
     });
     const options = displayPlugin.parseConfig({

@@ -125,8 +125,7 @@ export interface AgentCall {
 const UNAVAILABLE =
   /\b(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH)\b|fetch failed|socket hang up|connection (?:error|refused|reset)|network error|service unavailable|bad gateway|gateway time-?out|overloaded|\b(?:502|503|504|529)\b/i;
 const REJECTED = /\b(?:401|403)\b|unauthori[sz]ed|invalid[_ ]api[_ ]key|incorrect api key/i;
-const OUTPUT_LIMIT =
-  /\bstopped with length\b|\bcut at (?:its )?length\b|\bspent on reasoning\b|\bmaximum (?:output|response) length\b|\bmax_tokens\b.*\b(?:limit|exceeded|reached|raise)\b|\b(?:output|completion) tokens?\b.*\b(?:limit|exceeded|exhausted)\b/i;
+const OUTPUT_LIMIT = /\bstopped with length\b|\bcut at (?:its )?length\b|\bspent on reasoning\b/i;
 const unavailable = {
   code: 'unavailable',
   message: 'The model endpoint could not be reached or is not serving requests now.',

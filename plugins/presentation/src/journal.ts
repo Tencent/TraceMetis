@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
-  BudgetExhausted,
   checkBudget,
   languageOf,
   type ModelProvider,
@@ -155,12 +154,7 @@ export async function job<T>(options: {
           phase,
           maxOutputTokens: request.maxOutputTokens,
         });
-        if (context.signal.aborted || error instanceof BudgetExhausted) throw error;
-        const message = error instanceof Error ? error.message : String(error);
-        throw new Error(
-          `${phase} failed (output limit ${request.maxOutputTokens} tokens): ${message}`,
-          { cause: error },
-        );
+        throw error;
       }
       await save(prefix + '.response.json', response);
       if (
