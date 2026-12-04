@@ -61,6 +61,54 @@ https://github.com/user-attachments/assets/bdd85e58-034b-4754-8cfa-02f6ab18b7c3
 </details>
 </details>
 
+### Screenshots
+
+<img alt="Replay of batches 1 to 23: each frame marks what that batch changed—green rings on new blocks, blue rings, badges, and highlighted text on updated ones" src="https://github.com/user-attachments/assets/d9c8ed4c-3037-494f-9973-15edaf3ce81b" width="880">
+
+<sub>Batches 1 → 23 of one Cursor session. Each frame marks what that batch changed: green rings for new blocks; blue rings, badges, and highlighted text for updated ones.</sub>
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/user-attachments/assets/5c063231-6b50-4f22-81c5-ed00fad99d79"><img alt="Auto level" src="https://github.com/user-attachments/assets/5c063231-6b50-4f22-81c5-ed00fad99d79" width="430"></a><br><sub><b>Auto</b> · unfolds what fits, favoring large, flagged, and changed blocks</sub></td>
+    <td align="center"><a href="https://github.com/user-attachments/assets/841ac6a2-c720-4cf2-9291-b3bf80da4282"><img alt="All blocks collapsed" src="https://github.com/user-attachments/assets/841ac6a2-c720-4cf2-9291-b3bf80da4282" width="430"></a><br><sub><b>Collapse all</b> · top-level goals only</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/user-attachments/assets/727dd9fc-5731-4358-9985-151566ced64f"><img alt="Level 1" src="https://github.com/user-attachments/assets/727dd9fc-5731-4358-9985-151566ced64f" width="430"></a><br><sub><b>Level 1</b> · one level under each top-level goal</sub></td>
+    <td align="center"><a href="https://github.com/user-attachments/assets/2a8e7b8e-4130-4dc7-b134-55ca9c818b8d"><img alt="Level 2" src="https://github.com/user-attachments/assets/2a8e7b8e-4130-4dc7-b134-55ca9c818b8d" width="430"></a><br><sub><b>Level 2</b> · two levels deep</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/user-attachments/assets/bea563d5-aaeb-4788-b143-83d954b3e493"><img alt="Level 3" src="https://github.com/user-attachments/assets/bea563d5-aaeb-4788-b143-83d954b3e493" width="430"></a><br><sub><b>Level 3</b> · three levels deep</sub></td>
+    <td align="center"><a href="https://github.com/user-attachments/assets/ec86deea-486b-41d1-bea9-2c1b199d1153"><img alt="All blocks expanded" src="https://github.com/user-attachments/assets/ec86deea-486b-41d1-bea9-2c1b199d1153" width="430"></a><br><sub><b>Expand all</b> · every goal, constraint, and subgoal</sub></td>
+  </tr>
+</table>
+
+Click any block to open its evidence card beside the tree:
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/user-attachments/assets/4777be02-e828-41e1-9d91-868b278ed047"><img alt="Detail card for Fix checkbox layout" src="https://github.com/user-attachments/assets/4777be02-e828-41e1-9d91-868b278ed047" width="430"></a><br><sub><b>Fix checkbox layout</b> · a flagged block: problem, changes, evidence</sub></td>
+    <td align="center"><a href="https://github.com/user-attachments/assets/0ad39c4d-e647-47c0-a729-1ab07a603529"><img alt="Detail card for Make cards optional" src="https://github.com/user-attachments/assets/0ad39c4d-e647-47c0-a729-1ab07a603529" width="430"></a><br><sub><b>Make cards optional</b> · the top-level goal at a glance</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/user-attachments/assets/1652857c-6aa8-4cbf-854c-96ac48d54ae9"><img alt="Detail card for Find narrowing cause" src="https://github.com/user-attachments/assets/1652857c-6aa8-4cbf-854c-96ac48d54ae9" width="430"></a><br><sub><b>Find narrowing cause</b> · how a bug was tracked down</sub></td>
+    <td align="center"><a href="https://github.com/user-attachments/assets/ff7bd2a1-0bac-45c8-b00a-327dd421e4f6"><img alt="Detail card for Check and revert UI" src="https://github.com/user-attachments/assets/ff7bd2a1-0bac-45c8-b00a-327dd421e4f6" width="430"></a><br><sub><b>Check and revert UI</b> · where the user stepped in</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>Full detail cards</b></summary>
+
+<table>
+  <tr>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/447134ea-1769-493c-aceb-ef72d1bd3a69"><img alt="Full detail card: Fix checkbox layout" src="https://github.com/user-attachments/assets/447134ea-1769-493c-aceb-ef72d1bd3a69" width="210"></a><br><sub>Fix checkbox layout</sub></td>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/1bf53759-d42e-49ca-9c4e-1e3d90396524"><img alt="Full detail card: Make cards optional" src="https://github.com/user-attachments/assets/1bf53759-d42e-49ca-9c4e-1e3d90396524" width="210"></a><br><sub>Make cards optional</sub></td>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/21468ab1-2880-4694-b82f-15636b088dc8"><img alt="Full detail card: Find narrowing cause" src="https://github.com/user-attachments/assets/21468ab1-2880-4694-b82f-15636b088dc8" width="210"></a><br><sub>Find narrowing cause</sub></td>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/22de46e4-548f-4959-86a9-5ddeae98ddd3"><img alt="Full detail card: Check and revert UI" src="https://github.com/user-attachments/assets/22de46e4-548f-4959-86a9-5ddeae98ddd3" width="210"></a><br><sub>Check and revert UI</sub></td>
+  </tr>
+</table>
+
+</details>
+
 </div>
 
 <br>

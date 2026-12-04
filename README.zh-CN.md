@@ -61,6 +61,54 @@ https://github.com/user-attachments/assets/404bad1b-e044-4824-9e5d-3790a638ad4a
 </details>
 </details>
 
+### 截图
+
+<img alt="第 1 到第 23 批的回放：每一帧标出这一批的变化——新块是绿色描边，更新的块是蓝色描边、徽标和高亮文字" src="https://github.com/user-attachments/assets/cfb2cc28-8c2c-4986-98c2-c62e559c7426" width="880">
+
+<sub>一个 Cursor 会话的第 1 → 23 批。每一帧标出这一批的变化：新块是绿色描边；更新的块是蓝色描边、徽标和高亮文字。</sub>
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/user-attachments/assets/a067c40d-35cc-4224-bfd3-aa09887caea2"><img alt="自动层级" src="https://github.com/user-attachments/assets/a067c40d-35cc-4224-bfd3-aa09887caea2" width="430"></a><br><sub><b>自动</b> · 展开放得下的部分，优先大的、有问题的和有变化的块</sub></td>
+    <td align="center"><a href="https://github.com/user-attachments/assets/6bbe8cea-1128-4b07-9db1-0beb50c8b2b2"><img alt="全部折叠" src="https://github.com/user-attachments/assets/6bbe8cea-1128-4b07-9db1-0beb50c8b2b2" width="430"></a><br><sub><b>全部折叠</b> · 只显示顶层目标</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/user-attachments/assets/fea2ca2d-75c1-4d17-a845-2ff16060d1b0"><img alt="展开 1 层" src="https://github.com/user-attachments/assets/fea2ca2d-75c1-4d17-a845-2ff16060d1b0" width="430"></a><br><sub><b>展开 1 层</b> · 顶层目标下的第一层</sub></td>
+    <td align="center"><a href="https://github.com/user-attachments/assets/0880f15b-2db4-47cd-8d50-e6ae9e4e008a"><img alt="展开 2 层" src="https://github.com/user-attachments/assets/0880f15b-2db4-47cd-8d50-e6ae9e4e008a" width="430"></a><br><sub><b>展开 2 层</b> · 往下两层</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/user-attachments/assets/2a00b7c5-b9ab-4c7a-a50b-79cc4c2f0e24"><img alt="展开 3 层" src="https://github.com/user-attachments/assets/2a00b7c5-b9ab-4c7a-a50b-79cc4c2f0e24" width="430"></a><br><sub><b>展开 3 层</b> · 往下三层</sub></td>
+    <td align="center"><a href="https://github.com/user-attachments/assets/e5bd7bfe-59c4-43af-88aa-2f22f56bcf0a"><img alt="全部展开" src="https://github.com/user-attachments/assets/e5bd7bfe-59c4-43af-88aa-2f22f56bcf0a" width="430"></a><br><sub><b>全部展开</b> · 所有目标、约束和子目标</sub></td>
+  </tr>
+</table>
+
+点击任意块，即可在树旁打开它的证据卡：
+
+<table>
+  <tr>
+    <td align="center"><a href="https://github.com/user-attachments/assets/3f8862b9-659a-401d-afa8-ff4277e3475f"><img alt="“修复勾选框布局”的详情卡" src="https://github.com/user-attachments/assets/3f8862b9-659a-401d-afa8-ff4277e3475f" width="430"></a><br><sub><b>修复勾选框布局</b> · 有问题标记的块：问题、改动、证据</sub></td>
+    <td align="center"><a href="https://github.com/user-attachments/assets/cbc31d10-e64e-4170-811e-949deb5286cd"><img alt="“让详情卡可选”的详情卡" src="https://github.com/user-attachments/assets/cbc31d10-e64e-4170-811e-949deb5286cd" width="430"></a><br><sub><b>让详情卡可选</b> · 顶层目标一览</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/user-attachments/assets/ff36f0f1-deb5-49cc-ac63-8446384ce7af"><img alt="“查找变窄原因”的详情卡" src="https://github.com/user-attachments/assets/ff36f0f1-deb5-49cc-ac63-8446384ce7af" width="430"></a><br><sub><b>查找变窄原因</b> · 一个 bug 是怎么查出来的</sub></td>
+    <td align="center"><a href="https://github.com/user-attachments/assets/edf66f30-75ad-489b-84f7-a0e690779215"><img alt="“检查并撤销 UI”的详情卡" src="https://github.com/user-attachments/assets/edf66f30-75ad-489b-84f7-a0e690779215" width="430"></a><br><sub><b>检查并撤销 UI</b> · 用户介入纠偏的地方</sub></td>
+  </tr>
+</table>
+
+<details>
+<summary><b>完整详情卡</b></summary>
+
+<table>
+  <tr>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/5b0baf28-e4f2-4fb5-a9ee-9e284ea3555d"><img alt="完整详情卡：修复勾选框布局" src="https://github.com/user-attachments/assets/5b0baf28-e4f2-4fb5-a9ee-9e284ea3555d" width="210"></a><br><sub>修复勾选框布局</sub></td>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/0417dc6d-2970-46d5-bc37-2c4ff0e2a0e3"><img alt="完整详情卡：让详情卡可选" src="https://github.com/user-attachments/assets/0417dc6d-2970-46d5-bc37-2c4ff0e2a0e3" width="210"></a><br><sub>让详情卡可选</sub></td>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/b690002a-f986-4f88-a1c8-f2fcd5135543"><img alt="完整详情卡：查找变窄原因" src="https://github.com/user-attachments/assets/b690002a-f986-4f88-a1c8-f2fcd5135543" width="210"></a><br><sub>查找变窄原因</sub></td>
+    <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/b13134d7-2500-4cc0-820d-01523a111346"><img alt="完整详情卡：检查并撤销 UI" src="https://github.com/user-attachments/assets/b13134d7-2500-4cc0-820d-01523a111346" width="210"></a><br><sub>检查并撤销 UI</sub></td>
+  </tr>
+</table>
+
+</details>
+
 </div>
 
 <br>
