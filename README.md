@@ -61,7 +61,7 @@ https://github.com/user-attachments/assets/bdd85e58-034b-4754-8cfa-02f6ab18b7c3
 </details>
 </details>
 
-### Screenshots
+### Watch the Goal Tree Grow
 
 <img alt="Replay of batches 1 to 23: each frame marks what that batch changed—green rings on new blocks, blue rings, badges, and highlighted text on updated ones" src="https://github.com/user-attachments/assets/d9c8ed4c-3037-494f-9973-15edaf3ce81b" width="880">
 

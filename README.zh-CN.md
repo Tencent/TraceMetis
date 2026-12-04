@@ -61,7 +61,7 @@ https://github.com/user-attachments/assets/404bad1b-e044-4824-9e5d-3790a638ad4a
 </details>
 </details>
 
-### 截图
+### 看目标树一步步长出来
 
 <img alt="第 1 到第 23 批的回放：每一帧标出这一批的变化——新块是绿色描边，更新的块是蓝色描边、徽标和高亮文字" src="https://github.com/user-attachments/assets/cfb2cc28-8c2c-4986-98c2-c62e559c7426" width="880">
 
