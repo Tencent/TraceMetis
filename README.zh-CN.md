@@ -67,6 +67,9 @@ https://github.com/user-attachments/assets/404bad1b-e044-4824-9e5d-3790a638ad4a
 
 <sub>一个 Cursor 会话的第 1 → 23 批。每一帧标出这一批的变化：新块是绿色描边；更新的块是蓝色描边、徽标和高亮文字。</sub>
 
+<details>
+<summary><b>更多展示</b></summary>
+
 <table>
   <tr>
     <td align="center"><a href="https://github.com/user-attachments/assets/a067c40d-35cc-4224-bfd3-aa09887caea2"><img alt="自动层级" src="https://github.com/user-attachments/assets/a067c40d-35cc-4224-bfd3-aa09887caea2" width="430"></a><br><sub><b>自动</b> · 展开放得下的部分，优先大的、有问题的和有变化的块</sub></td>
@@ -106,6 +109,8 @@ https://github.com/user-attachments/assets/404bad1b-e044-4824-9e5d-3790a638ad4a
     <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/b13134d7-2500-4cc0-820d-01523a111346"><img alt="完整详情卡：检查并撤销 UI" src="https://github.com/user-attachments/assets/b13134d7-2500-4cc0-820d-01523a111346" width="210"></a><br><sub>检查并撤销 UI</sub></td>
   </tr>
 </table>
+
+</details>
 
 </details>
 

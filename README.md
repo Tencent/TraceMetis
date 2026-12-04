@@ -67,6 +67,9 @@ https://github.com/user-attachments/assets/bdd85e58-034b-4754-8cfa-02f6ab18b7c3
 
 <sub>Batches 1 → 23 of one Cursor session. Each frame marks what that batch changed: green rings for new blocks; blue rings, badges, and highlighted text for updated ones.</sub>
 
+<details>
+<summary><b>More views</b></summary>
+
 <table>
   <tr>
     <td align="center"><a href="https://github.com/user-attachments/assets/5c063231-6b50-4f22-81c5-ed00fad99d79"><img alt="Auto level" src="https://github.com/user-attachments/assets/5c063231-6b50-4f22-81c5-ed00fad99d79" width="430"></a><br><sub><b>Auto</b> · unfolds what fits, favoring large, flagged, and changed blocks</sub></td>
@@ -106,6 +109,8 @@ Click any block to open its evidence card beside the tree:
     <td align="center" valign="top"><a href="https://github.com/user-attachments/assets/22de46e4-548f-4959-86a9-5ddeae98ddd3"><img alt="Full detail card: Check and revert UI" src="https://github.com/user-attachments/assets/22de46e4-548f-4959-86a9-5ddeae98ddd3" width="210"></a><br><sub>Check and revert UI</sub></td>
   </tr>
 </table>
+
+</details>
 
 </details>
 
