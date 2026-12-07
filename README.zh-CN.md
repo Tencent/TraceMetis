@@ -161,7 +161,7 @@ npx tracemetis web --open
 
 ### 让你的 Agent 帮你安装
 
-复制下面的提示词，交给 WorkBuddy、Claude Code、Codex 等 Agent。它会在需要时安装 Node.js 24 或把它设为默认版本，再安装并打开 TraceMetis。
+复制下面的提示词，交给 WorkBuddy、Claude Code、Codex 等 Agent。它会在需要时安装 Node.js 24 或把它设为默认版本，再安装 TraceMetis，并告诉你启动它的命令。请在你自己的终端里启动工作台：Agent 的 shell 可能带有沙箱，在里面启动的服务会继承这个沙箱。
 
 <details>
 <summary><b>给 Agent 的提示词</b></summary>
@@ -178,9 +178,11 @@ npx tracemetis web --open
 3. 打开一个新的 shell（或重新加载 shell 配置文件），确认 `node -v` 输出 v24 或更高。
 4. 运行 `npm install -g tracemetis`。如果报 EACCES 权限错误，不要用 sudo，改用版本管理器里的 Node.js，或者设置一个属于当前用户的 npm 全局目录。
 5. 确认 `tracemetis --version` 能正常输出。
-6. 运行 `tracemetis web --open` 启动工作台。它会持续运行，并在浏览器里打开一个 127.0.0.1 地址；请在后台或单独的终端里运行它。
+6. 不要自己启动工作台。`tracemetis web` 是一个持续运行的服务：从你的工具 shell 里启动，它会继承你的沙箱和环境变量，可能中途出错，也可能在这次会话结束时被一起关掉。请告诉我打开一个新的终端窗口，运行 `tracemetis web --open`。
 
-完成后告诉我：现在使用的 Node.js 版本、你对我的环境做了哪些改动，以及工作台的地址。
+如果某一步被你的沙箱拦住（比如 `npm install -g` 不能写工作区以外的目录），请让我批准，或者把命令给我自己运行，不要绕过沙箱。
+
+完成后告诉我：现在使用的 Node.js 版本、你对我的环境做了哪些改动，以及启动工作台的完整命令。
 ```
 
 </details>

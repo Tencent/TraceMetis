@@ -27,6 +27,9 @@ import {
 } from '@tracemetis/web';
 import { RunReader } from './frames.js';
 import { writeText } from './goal-run.js';
+import { holds } from './lock.js';
+
+export { alive } from './lock.js';
 
 export const analysisPaths = (directory: string) => ({
   manifest: join(directory, 'analysis.manifest.json'),
@@ -131,16 +134,6 @@ async function optional<T>(path: string): Promise<T | undefined> {
   }
 }
 
-export function alive(pid: unknown): boolean {
-  if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
-
 export async function readAnalysisFiles(directory: string): Promise<AnalysisFiles> {
   const paths = analysisPaths(directory);
   const [manifest, state, goals, lock] = await Promise.all([
@@ -166,7 +159,7 @@ export async function readAnalysisFiles(directory: string): Promise<AnalysisFile
     ...(manifest ? { manifest } : {}),
     ...(state ? { state } : {}),
     ...(goals ? { goals } : {}),
-    active: alive(lock?.pid),
+    active: holds(paths.lock, lock?.pid),
     page,
     ...(latest ? { updatedAt: new Date(latest).toISOString() } : {}),
   };

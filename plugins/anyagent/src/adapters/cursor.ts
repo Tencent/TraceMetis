@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type * as CursorSdk from '@grok/agent-sdk';
 import type { AgentConfig, SessionEvent } from '@grok/agent-sdk';
@@ -70,7 +71,9 @@ export class CursorAdapter implements AgentAdapter {
       context.sessionId,
     );
     await mkdir(stateRoot, { recursive: true, mode: 0o700 });
-    const directory = await mkdtemp(join(stateRoot, '.runtime-'));
+    // The generated project lives for one run; the native conversation stays in stateRoot.
+    // Sandboxed agent shells guard deletions everywhere except the system temporary folder.
+    const directory = await mkdtemp(join(tmpdir(), 'anyagent-cursor-'));
     let server: Awaited<ReturnType<CursorAgentModule['serve']>> | undefined;
     let sessionId = string(context.state.sessionId);
     let accepted = false;

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, open, readFile, unlink, readdir } from 'node:fs/promises';
+import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
@@ -18,6 +18,7 @@ import {
 } from '@tracemetis/runtime';
 import { AnyAgentModelProvider, type Services } from '@tracemetis/model-anyagent';
 import { reportModelCall } from './health.js';
+import { acquireLock, releaseLock } from './lock.js';
 import {
   displayPlugin,
   detailsPlugin,
@@ -181,15 +182,14 @@ export async function runPresentation(
     });
     await mkdir(dirname(directory), { recursive: true });
     if (!v.resume) await mkdir(directory);
-    const handle = await open(join(directory, '.running'), 'wx', 0o600);
-    lock = join(directory, '.running');
-    try {
-      await handle.writeFile(
-        JSON.stringify({ pid: process.pid, started: new Date().toISOString() }),
+    const lockPath = join(directory, '.running');
+    if (!(await acquireLock(lockPath, { started: new Date().toISOString() })))
+      throw new Error(
+        'Presentation run is locked: ' +
+          lockPath +
+          '. Another process is running it; stop that one first.',
       );
-    } finally {
-      await handle.close();
-    }
+    lock = lockPath;
     const manifestPath = join(directory, 'manifest.json');
     // A resumed run keeps its language.
     const saved = v.resume
@@ -380,7 +380,7 @@ export async function runPresentation(
     try {
       await provider?.close();
     } finally {
-      if (lock) await unlink(lock);
+      if (lock) await releaseLock(lock, output);
       process.removeListener('SIGINT', stop);
       process.removeListener('SIGTERM', stop);
     }

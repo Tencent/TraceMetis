@@ -26,33 +26,81 @@ function safeName(text: string): string {
     : Array.from(name).slice(0, 36).join('') + '-' + shortHash(text);
 }
 
-// Link a complete identity file only if the name is still available.
-async function ownedDirectory(parent: string, name: string, owner: string): Promise<string> {
+async function ownerOf(marker: string): Promise<string | undefined> {
+  try {
+    return await readFile(marker, 'utf8');
+  } catch (error) {
+    if (!hasCode(error, 'ENOENT')) throw error;
+    return undefined;
+  }
+}
+
+// Rename onto an existing directory fails with one of these, depending on the platform.
+const TAKEN = ['EEXIST', 'ENOTEMPTY', 'EPERM'];
+
+const claims = new Map<string, Promise<unknown>>();
+
+// Claims of one name in this process wait for each other, so only writers in other processes
+// can lose a race and have something to remove.
+function ownedDirectory(parent: string, name: string, owner: string): Promise<string> {
+  const key = join(parent, name);
+  const claim = (claims.get(key) ?? Promise.resolve())
+    .catch(() => {})
+    .then(() => publishDirectory(parent, name, owner));
+  claims.set(key, claim);
+  void claim
+    .finally(() => {
+      if (claims.get(key) === claim) claims.delete(key);
+    })
+    .catch(() => {});
+  return claim;
+}
+
+// Publish the directory together with its identity file, only if the name is still available.
+// Nothing is removed unless another writer took the name first: sandboxed agent shells may guard
+// every deletion.
+async function publishDirectory(parent: string, name: string, owner: string): Promise<string> {
+  await createDirectory(parent);
   for (const candidate of [name, name + '-' + shortHash(owner)]) {
     const directory = join(parent, candidate);
     const marker = join(directory, '.source');
+    const found = await ownerOf(marker);
+    if (found === owner) return directory;
+    if (found !== undefined) continue;
+    const staged = await mkdtemp(join(parent, '.tmp-'));
+    let published = false;
     try {
-      if ((await readFile(marker, 'utf8')) === owner) return directory;
-      continue;
+      await writeFileAndSync(join(staged, '.source'), owner);
+      await syncDirectory(staged);
+      await rename(staged, directory);
+      published = true;
+      await syncDirectory(parent);
     } catch (error) {
-      if (!hasCode(error, 'ENOENT')) throw error;
-    }
-    await createDirectory(directory);
-    const temporary = join(directory, '.tmp-' + randomUUID());
-    try {
-      await writeFileAndSync(temporary, owner);
-      try {
-        await link(temporary, marker);
-      } catch (error) {
-        if (!hasCode(error, 'EEXIST')) throw error;
-      }
-      await syncDirectory(directory);
+      if (!TAKEN.some((code) => hasCode(error, code))) throw error;
     } finally {
-      await rm(temporary, { force: true });
+      if (!published) await rm(staged, { recursive: true, force: true });
     }
-    if ((await readFile(marker, 'utf8')) === owner) return directory;
+    // A directory without an identity file, left by an earlier version, is claimed in place.
+    if (!published && (await ownerOf(marker)) === undefined) await claimInPlace(directory, owner);
+    if ((await ownerOf(marker)) === owner) return directory;
   }
   throw new Error('Project artifact name is already in use: ' + name);
+}
+
+// Link a complete identity file only if the name is still available.
+async function claimInPlace(directory: string, owner: string): Promise<void> {
+  const temporary = join(directory, '.tmp-' + randomUUID());
+  try {
+    await writeFileAndSync(temporary, owner);
+    try {
+      await link(temporary, join(directory, '.source'));
+    } catch (error) {
+      if (!hasCode(error, 'EEXIST')) throw error;
+    }
+    await syncDirectory(directory);
+  } finally {
+    await rm(temporary, { force: true });
+  }
 }
 
 export async function publishProjectFiles(options: {

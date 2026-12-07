@@ -1,4 +1,4 @@
-import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
+import { mkdir, open, readFile, rename, stat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import {
@@ -769,6 +769,8 @@ function entries(config: UserConfig) {
 
 export const defaultConfigPath = () => join(homedir(), '.tracemetis', 'config.json');
 
+const STALE_CONFIG_LOCK_MS = 10_000;
+
 /**
  * Replace the configuration under its lock. `change` edits the current settings in place and
  * returns false to leave the file untouched.
@@ -780,9 +782,13 @@ export async function writeConfig(
   const lock = path + '.lock';
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   // Hold the lock from the read through the atomic replacement, as git config does.
-  const handle = await open(lock, 'wx', 0o600).catch((e: NodeJS.ErrnoException) => {
-    if (e.code === 'EEXIST') throw new Error('Configuration is locked: ' + lock);
-    throw e;
+  const handle = await open(lock, 'wx', 0o600).catch(async (e: NodeJS.ErrnoException) => {
+    if (e.code !== 'EEXIST') throw e;
+    // A writer holds the lock for milliseconds; an older one is left from a removal that failed.
+    const written = (await stat(lock).catch(() => undefined))?.mtimeMs;
+    if (written !== undefined && Date.now() - written > STALE_CONFIG_LOCK_MS)
+      return open(lock, 'w', 0o600);
+    throw new Error('Configuration is locked: ' + lock);
   });
   let committed = false;
   try {
@@ -802,7 +808,8 @@ export async function writeConfig(
     committed = true;
     return true;
   } finally {
-    if (!committed) await unlink(lock);
+    // A lock that cannot be removed goes stale and is taken over; it must not fail this call.
+    if (!committed) await unlink(lock).catch(() => {});
   }
 }
 

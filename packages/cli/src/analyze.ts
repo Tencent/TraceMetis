@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFile, writeFile, mkdir, readdir, open, unlink } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, readdir } from 'node:fs/promises';
 import { dirname, basename, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { GoalRun, writeJson, writeText, type GoalProgress, type GoalRunView } from './goal-run.js';
@@ -21,6 +21,7 @@ import { goalReport, incrementalReport } from './goal-report.js';
 import { savedJson, recoveredCalls, callSummary, type CallSummary } from './goal-recovery.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { CliOutput } from './index.js';
+import { acquireLock, releaseLock } from './lock.js';
 import { FORMAT_USAGE, isFormat } from './trajectory.js';
 import { t } from './locales.gen.js';
 
@@ -170,21 +171,11 @@ export async function runGoalAnalysis(
     await mkdir(dirname(runDirectory), { recursive: true });
     if (!flags.resume) await mkdir(runDirectory);
     const lockPath = join(runDirectory, '.running');
-    const handle = await open(lockPath, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'EEXIST')
-        throw new Error(
-          'Goal run is locked: ' +
-            lockPath +
-            '. Stop the owning process before removing a stale lock.',
-        );
-      throw error;
-    });
+    if (!(await acquireLock(lockPath, { started: stamp })))
+      throw new Error(
+        'Goal run is locked: ' + lockPath + '. Another process is running it; stop that one first.',
+      );
     lock = lockPath;
-    try {
-      await handle.writeFile(JSON.stringify({ pid: process.pid, started: stamp }) + '\n');
-    } finally {
-      await handle.close();
-    }
     const inputPath = resolve(input);
     const materials: Record<string, string> = Object.create(null);
     for (const path of flags.material ?? []) {
@@ -560,7 +551,7 @@ export async function runGoalAnalysis(
     try {
       await Promise.all(agentProviders.map((p) => p.close()));
     } finally {
-      if (lock) await unlink(lock);
+      if (lock) await releaseLock(lock, output);
     }
   }
 }

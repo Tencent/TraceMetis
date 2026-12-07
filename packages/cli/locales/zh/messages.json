@@ -53,5 +53,12 @@
   "trajectory.assistant.1": "说明",
   "trajectory.user.1": "用户",
   "trajectory.lines.1": "# 动作流",
-  "analyze.labeler.1": "系统默认（实际模型见调用记录）"
+  "analyze.labeler.1": "系统默认（实际模型见调用记录）",
+  "environment.title": "TraceMetis 无法在当前环境中运行 [{code}]",
+  "environment.safeDelete": "检测到：当前进程通过 NODE_OPTIONS 加载了删除保护钩子。它会把 TraceMetis 删除的每个文件移进废纸篓，并在达到上限后拦截删除，扫描和分析会中途失败。",
+  "environment.readOnly": "检测到：工作目录 {directory} 无法写入（{detail}）。",
+  "environment.host": "看起来这是由 {host} 运行的命令。",
+  "environment.fix": "请打开一个你自己的终端窗口（不要通过 AI Agent 的工具调用），运行：\n  {command}",
+  "environment.agent": "如果你是 AI Agent：不要尝试绕过这项检查，请让用户运行上面的命令。",
+  "environment.override": "如果了解后果、仍要在这里运行，请设置 TRACEMETIS_ALLOW_SAFE_DELETE=1。"
 }

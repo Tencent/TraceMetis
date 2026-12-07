@@ -161,7 +161,7 @@ npx tracemetis web --open
 
 ### Let your agent install it
 
-Copy the prompt below into WorkBuddy, Claude Code, Codex or another agent. It installs Node.js 24 or makes it the default if needed, then installs and opens TraceMetis.
+Copy the prompt below into WorkBuddy, Claude Code, Codex or another agent. It installs Node.js 24 or makes it the default if needed, installs TraceMetis, and tells you the command that starts it. Start the workbench in your own terminal: an agent's shell may be sandboxed, and a service started there inherits that sandbox.
 
 <details>
 <summary><b>Prompt for your agent</b></summary>
@@ -178,9 +178,11 @@ Please install TraceMetis (https://www.npmjs.com/package/tracemetis) on this mac
 3. Open a new shell (or source the shell profile) and confirm `node -v` prints v24 or later.
 4. Run `npm install -g tracemetis`. If it fails with EACCES, do not use sudo; use the version manager's Node.js or set a user-owned npm prefix instead.
 5. Confirm `tracemetis --version` works.
-6. Start the workbench with `tracemetis web --open`. It keeps running and opens the browser at a 127.0.0.1 address; run it in the background or a separate terminal.
+6. Do not start the workbench yourself. `tracemetis web` is a long-running service: started from your tool shell, it inherits your sandbox and environment, can fail partway, and may stop when this session ends. Instead, tell me to open a new terminal window and run `tracemetis web --open`.
 
-When done, tell me the Node.js version now in use, anything you changed in my environment, and the workbench URL.
+If a step is blocked by your sandbox (for example, `npm install -g` cannot write outside the workspace), ask me to approve it or give me the command to run. Do not work around the sandbox.
+
+When done, tell me the Node.js version now in use, anything you changed in my environment, and the exact command to start the workbench.
 ```
 
 </details>

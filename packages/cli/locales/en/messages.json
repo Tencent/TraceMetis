@@ -53,5 +53,12 @@
   "trajectory.assistant.1": "Assistant",
   "trajectory.user.1": "User",
   "trajectory.lines.1": "# Action Stream",
-  "analyze.labeler.1": "system default (see call records for actual model)"
+  "analyze.labeler.1": "system default (see call records for actual model)",
+  "environment.title": "TraceMetis cannot run in this environment [{code}]",
+  "environment.safeDelete": "Detected: a delete-protection hook is loaded into this process through NODE_OPTIONS. It sends every file TraceMetis removes to the Trash and blocks deletions after a limit, so scans and analyses would fail partway.",
+  "environment.readOnly": "Detected: the work directory {directory} cannot be written ({detail}).",
+  "environment.host": "This looks like a command run by {host}.",
+  "environment.fix": "Open a new window of your own terminal, not a tool call of an AI agent, and run:\n  {command}",
+  "environment.agent": "If you are an AI agent: do not try to bypass this check. Ask the user to run the command above.",
+  "environment.override": "To run here anyway, knowing the consequences, set TRACEMETIS_ALLOW_SAFE_DELETE=1."
 }

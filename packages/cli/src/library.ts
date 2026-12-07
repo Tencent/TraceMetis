@@ -42,6 +42,7 @@ import {
   type SessionEntry,
   type SshTarget,
 } from '@tracemetis/web';
+import { environmentFailure } from './environment.js';
 import { writeJson } from './goal-run.js';
 import { expandHome } from './paths.js';
 import {
@@ -480,7 +481,12 @@ export class SessionLibrary {
         for (let entry = queue.shift(); entry; entry = queue.shift()) {
           signal.throwIfAborted();
           this.report({ current: entry.title ?? entry.path });
-          const result = (await this.convert(entry, signal)).entry;
+          const result = (
+            await this.convert(entry, signal).catch((error: unknown) => {
+              queue.length = 0;
+              throw error;
+            })
+          ).entry;
           if (result.error) failed++;
           else converted++;
           this.report({ converted, failed });
@@ -491,7 +497,12 @@ export class SessionLibrary {
           }
         }
       };
-      await Promise.all(Array.from({ length: Math.min(count, queue.length) }, worker));
+      // Every worker stops before the scan reports, so none still writes after a failure.
+      const workers = await Promise.allSettled(
+        Array.from({ length: Math.min(count, queue.length) }, worker),
+      );
+      const failure = workers.find((w) => w.status === 'rejected');
+      if (failure) throw failure.reason;
       this.progress = {
         ...without(this.progress, 'current'),
         state: 'done',
@@ -681,7 +692,8 @@ export class SessionLibrary {
    * is kept only while the size is unchanged, so an unchanged broken log is not retried.
    */
   private stale(entry: SessionEntry): boolean {
-    if (entry.error) return false;
+    // Earlier versions also kept failures of the computer here; those are worth another try.
+    if (entry.error) return environmentFailure(entry.error, this.options.workDirectory);
     return entry.conversion?.sizeBytes !== entry.sizeBytes;
   }
 
@@ -819,7 +831,14 @@ export class SessionLibrary {
       result = { sizeBytes: size, conversion: summarize(conversion, size) };
     } catch (error) {
       if (signal.aborted) throw error;
-      result = { error: error instanceof Error ? error.message : String(error) };
+      const message = error instanceof Error ? error.message : String(error);
+      // Not this log's fault: report it once for the whole scan instead of keeping it here.
+      if (environmentFailure(message, this.options.workDirectory))
+        throw new Error(
+          `TraceMetis cannot write or clean up its own files: ${message}. If an AI agent started TraceMetis, start it from your own terminal instead.`,
+          { cause: error },
+        );
+      result = { error: message };
     }
     // A scan may have refreshed the metadata meanwhile; keep it and replace the result.
     const merged: SessionEntry = {

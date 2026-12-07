@@ -44,6 +44,28 @@ export function runCli(
   version: string,
   output: CliOutput,
 ): number | Promise<number> {
+  if (args[0] && CHECKED.has(args[0]))
+    return import('./environment.js')
+      .then(({ checkEnvironment }) => checkEnvironment(args, output))
+      .then((refused) => refused ?? dispatch(args, version, output));
+  return dispatch(args, version, output);
+}
+
+/** Commands that write the work directory or remove their own files. */
+const CHECKED = new Set([
+  'web',
+  'analyze',
+  'analyze-goals',
+  'generate-presentation',
+  'trajectory',
+  'sessions',
+]);
+
+function dispatch(
+  args: readonly string[],
+  version: string,
+  output: CliOutput,
+): number | Promise<number> {
   if (args[0] === 'analyze') {
     return Promise.all([
       import('./analysis.js'),

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  lstat,
   mkdir,
   readdir,
   readFile,
@@ -68,19 +69,36 @@ async function isolatedCodexHome(userHome: string): Promise<string> {
   const auth = join(userHome, 'auth.json');
   const authLink = join(home, 'auth.json');
   if ((await readOptional(auth)) === null) await rm(authLink, { force: true });
-  else if ((await readlink(authLink).catch(() => '')) !== auth) {
-    await rm(authLink, { force: true });
-    await symlink(auth, authLink).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'EEXIST') throw error;
-    });
-  }
-  // Remove first: a symlink left here would be followed and would overwrite the user's config.
+  else if ((await readlink(authLink).catch(() => '')) !== auth)
+    await replace(authLink, (temporary) => symlink(auth, temporary));
   const configDest = join(home, 'config.toml');
-  await rm(configDest, { force: true });
   const config = await readOptional(join(userHome, 'config.toml'));
-  if (config)
-    await writeFile(configDest, configWithoutMcpServers(config.toString()), { mode: 0o600 });
+  if (!config) await rm(configDest, { force: true });
+  else {
+    const text = configWithoutMcpServers(config.toString());
+    const current = await lstat(configDest).catch(() => undefined);
+    if (!current?.isFile() || (await readFile(configDest, 'utf8')) !== text)
+      await replace(configDest, (temporary) =>
+        writeFile(temporary, text, { mode: 0o600, flag: 'wx' }),
+      );
+  }
   return home;
+}
+
+/**
+ * Replaces `path` with what `create` makes at a temporary path. Each run prepares the home again,
+ * so it must not remove anything: sandboxed agent shells may guard every deletion. A rename also
+ * replaces a symlink at `path` instead of writing through it to the user's own files.
+ */
+async function replace(path: string, create: (temporary: string) => Promise<void>) {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await create(temporary);
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
 }
 
 /** A token refresh that renames auth.json replaces the link; copy it back unless the user's login moved on. */

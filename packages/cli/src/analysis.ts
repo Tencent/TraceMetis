@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { access, mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { access, mkdir, open, readFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import {
@@ -28,6 +28,7 @@ import { readStandards } from './standards.js';
 import { writeJson, writeText } from './goal-run.js';
 import { goalReadOffset, sourceDirectory, writeAnalysisPage } from './analysis-files.js';
 import type { CliOutput } from './index.js';
+import { acquireLock, releaseLock } from './lock.js';
 import { FORMAT_USAGE, isFormat } from './trajectory.js';
 
 const usage = `Usage: tracemetis analyze <${FORMAT_USAGE}> <trace.jsonl> --out <directory>
@@ -441,24 +442,11 @@ export async function runAnalysis(
       await mkdir(directory);
     }
     const lockPath = join(directory, '.running');
-    const handle = await open(lockPath, 'wx', 0o600).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'EEXIST')
-        throw new Error(
-          'Analysis is locked: ' +
-            lockPath +
-            '. Stop its recorded process before removing a stale lock.',
-          { cause: error },
-        );
-      throw error;
-    });
-    lock = lockPath;
-    try {
-      await handle.writeFile(
-        JSON.stringify({ pid: process.pid, started: new Date().toISOString() }),
+    if (!(await acquireLock(lockPath, { started: new Date().toISOString() })))
+      throw new Error(
+        'Analysis is locked: ' + lockPath + '. Another process is running it; stop that one first.',
       );
-    } finally {
-      await handle.close();
-    }
+    lock = lockPath;
     const manifestPath = join(directory, 'analysis.manifest.json');
     const snapshotPath = join(directory, SNAPSHOT);
     // Live analyses started before live runs kept a copy still follow the original.
@@ -737,7 +725,7 @@ export async function runAnalysis(
     controller.abort();
     process.removeListener('SIGINT', stop);
     process.removeListener('SIGTERM', stop);
-    if (lock) await unlink(lock);
+    if (lock) await releaseLock(lock, output);
     await close?.().catch(() => {});
   }
 }

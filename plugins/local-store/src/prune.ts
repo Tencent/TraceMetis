@@ -30,6 +30,9 @@ export async function size(path: string): Promise<number> {
   return total;
 }
 
+/** Unpublished writes, including those a guarded deletion left behind. */
+const temporary = (name: string) => name.startsWith('.tmp-');
+
 const revisions = async (directory: string) =>
   (await names(directory)).filter((name) => /^[1-9]\d*$/.test(name));
 
@@ -79,11 +82,13 @@ export async function removeRuns(
 
   const projects = join(root, 'projects');
   for (const project of await names(projects)) {
+    if (temporary(project)) continue;
     const directory = join(projects, project);
     const history = join(directory, '.history');
     let left = 0;
     const removed = new Set(['.source', '.history']);
     for (const stem of await names(history)) {
+      if (temporary(stem)) continue;
       const folder = join(history, stem);
       const owner = await readFile(join(folder, '.source'), 'utf8').catch(() => undefined);
       if (owner === undefined || !owners.has(owner)) {
@@ -99,7 +104,11 @@ export async function removeRuns(
       await remove(folder);
     }
     // A project whose every session went keeps nothing but its marker.
-    if (removed.size > 2 && !left && (await names(directory)).every((n) => removed.has(n)))
+    if (
+      removed.size > 2 &&
+      !left &&
+      (await names(directory)).every((n) => removed.has(n) || temporary(n))
+    )
       if (!dryRun) await rm(directory, { recursive: true, force: true });
   }
 

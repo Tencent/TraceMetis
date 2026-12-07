@@ -2,6 +2,13 @@
 
 const en = {
   "analyze.labeler.1": "system default (see call records for actual model)",
+  "environment.agent": "If you are an AI agent: do not try to bypass this check. Ask the user to run the command above.",
+  "environment.fix": "Open a new window of your own terminal, not a tool call of an AI agent, and run:\n  {command}",
+  "environment.host": "This looks like a command run by {host}.",
+  "environment.override": "To run here anyway, knowing the consequences, set TRACEMETIS_ALLOW_SAFE_DELETE=1.",
+  "environment.readOnly": "Detected: the work directory {directory} cannot be written ({detail}).",
+  "environment.safeDelete": "Detected: a delete-protection hook is loaded into this process through NODE_OPTIONS. It sends every file TraceMetis removes to the Trash and blocks deletions after a limit, so scans and analyses would fail partway.",
+  "environment.title": "TraceMetis cannot run in this environment [{code}]",
   "report.goalReport.1": "Claude model names come from `modelUsage`; Codex JSONL does not echo the model name, so the explicitly requested model is recorded. Token usage reflects client-reported counts without independent gateway attestation. Inferred and agent-reported claims are not independent artifact verifications; check `source`/`eventId` against the raw log.",
   "report.goalReport.10": "| Round | Ops | Op errors | Hard issues | Warnings |",
   "report.goalReport.11": "## Final Batch Checks & Repair Rounds",
@@ -65,6 +72,13 @@ const catalogs: Record<MessageLanguage, Partial<Record<MessageKey, string>>> = {
   en: en,
   zh: {
     "analyze.labeler.1": "系统默认（实际模型见调用记录）",
+    "environment.agent": "如果你是 AI Agent：不要尝试绕过这项检查，请让用户运行上面的命令。",
+    "environment.fix": "请打开一个你自己的终端窗口（不要通过 AI Agent 的工具调用），运行：\n  {command}",
+    "environment.host": "看起来这是由 {host} 运行的命令。",
+    "environment.override": "如果了解后果、仍要在这里运行，请设置 TRACEMETIS_ALLOW_SAFE_DELETE=1。",
+    "environment.readOnly": "检测到：工作目录 {directory} 无法写入（{detail}）。",
+    "environment.safeDelete": "检测到：当前进程通过 NODE_OPTIONS 加载了删除保护钩子。它会把 TraceMetis 删除的每个文件移进废纸篓，并在达到上限后拦截删除，扫描和分析会中途失败。",
+    "environment.title": "TraceMetis 无法在当前环境中运行 [{code}]",
     "report.goalReport.1": "Claude 模型名来自 modelUsage；Codex JSONL 不返回模型名，记录命令显式请求的模型。token 用量按客户端返回值记录，网关后端身份未做额外认证。模型推断和 Agent 自述不等同于独立验证了产物；source/eventId 可回到原始日志核对。",
     "report.goalReport.10": "| 轮次 | 操作数 | 操作错误 | 待修问题 | 提醒 |",
     "report.goalReport.11": "## 最后一批的检查与修正",
