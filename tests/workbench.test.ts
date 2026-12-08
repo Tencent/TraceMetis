@@ -1038,6 +1038,7 @@ test('start dialog choices become analysis flags, are validated and are remember
   const before = await workbench.config();
   assert.equal(before.prefill, 'settings');
   assert.equal(before.lastUsed, undefined);
+  assert.equal(before.lastLanguage, undefined);
 
   await assert.rejects(
     workbench.startAnalyses({
@@ -1094,6 +1095,7 @@ test('start dialog choices become analysis flags, are validated and are remember
   assert.equal(flag('--language'), 'zh');
   assert.ok(args.includes('--no-details'), 'cards are not written unless Settings say otherwise');
   assert.deepEqual((await workbench.config()).lastUsed, agents);
+  assert.equal((await workbench.config()).lastLanguage, 'zh');
 
   // A run that failed before writing anything starts again with the same choices.
   while (
@@ -1118,6 +1120,8 @@ test('start dialog choices become analysis flags, are validated and are remember
     return [next!.language, last[last.indexOf('--language') + 1]];
   };
   assert.deepEqual(await languageOf(), ['en', 'en']);
+  await writeFile(configPath, JSON.stringify({ ...config, uiLanguage: 'zh' }));
+  assert.deepEqual(await languageOf(), ['zh', 'zh']);
   await writeFile(configPath, JSON.stringify({ ...config, language: 'zh' }));
   assert.equal((await workbench.config()).language, 'zh');
   assert.deepEqual(await languageOf(), ['zh', 'zh']);

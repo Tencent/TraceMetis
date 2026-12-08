@@ -610,6 +610,8 @@ export interface ConfigView {
   readonly details?: DetailsSetting;
   /** The choices of the last analysis started from this service, if any. */
   readonly lastUsed?: AgentChoices;
+  /** The language of the last analysis started from this service, if any. */
+  readonly lastLanguage?: Language;
   /** Default for every stage. */
   readonly agent: AgentSetting;
   readonly stages: Readonly<Partial<Record<AnalysisStage, AgentSetting>>>;

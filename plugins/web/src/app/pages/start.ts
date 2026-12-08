@@ -11,7 +11,7 @@ import type { AppContext } from '../app.js';
 import { agentTestList, agentTestSummary, planAgentTest, runAgentTest } from '../connectivity.js';
 import { bytes, compact, h, modal, replace, toast, type Child } from '../dom.js';
 import { explainError } from '../errors.js';
-import { t, tp } from '../i18n.js';
+import { t, tp, uiLanguage } from '../i18n.js';
 import { iconic } from '../icons.js';
 import { helpTip } from '../tooltip.js';
 import { agentPicker, prefilled } from './agent-picker.js';
@@ -136,6 +136,34 @@ export const LANGUAGE_OPTIONS: readonly ConfigOption[] = [
   { id: 'en', label: 'English' },
   { id: 'zh', label: '中文' },
 ];
+
+const LAST_LANGUAGE_KEY = 'tracemetis.start.language';
+
+function savedLastLanguage(): Language | undefined {
+  try {
+    const raw = localStorage.getItem(LAST_LANGUAGE_KEY);
+    return raw === 'en' || raw === 'zh' ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveLastLanguage(language: Language | undefined) {
+  if (!language) return;
+  try {
+    localStorage.setItem(LAST_LANGUAGE_KEY, language);
+  } catch {
+    // Private windows may refuse storage.
+  }
+}
+
+export function forgetLastLanguage() {
+  try {
+    localStorage.removeItem(LAST_LANGUAGE_KEY);
+  } catch {
+    // Private windows may refuse storage.
+  }
+}
 
 /** The language of the latest analysis that records one, from analyses oldest first. */
 export const lastLanguage = (analyses: readonly AnalysisSummary[] | undefined) =>
@@ -314,9 +342,11 @@ function chooseAgents(
     test.title = problem ?? testTitle;
     stale.hidden = !picker || tested === undefined || tested === JSON.stringify(picker.value());
   };
+  let lastView: ConfigView | undefined;
   const show = (view: ConfigView) => {
+    lastView = view;
     if (!picker) {
-      picker = agentPicker(prefilled(view), checked);
+      picker = agentPicker(prefilled(view, ctx.state.health), checked, ctx.state.health);
       agents.replaceChildren(picker.element);
       detailsBox.checked = view.details === 'all';
       prefill.textContent =
@@ -325,10 +355,14 @@ function chooseAgents(
           : t('sessions.start.prefillSettings');
     }
     if (!language) {
-      language = agreed ?? view.language ?? 'en';
+      const remembered =
+        (view.prefill ?? 'last') === 'last'
+          ? (savedLastLanguage() ?? view.lastLanguage ?? agreed)
+          : agreed;
+      language = remembered ?? view.language ?? uiLanguage();
       showLanguage();
     }
-    picker.show(view);
+    picker.show(view, ctx.state.health);
     checked();
   };
   const load = () =>
@@ -338,6 +372,7 @@ function chooseAgents(
   // Providers and models saved in Settings, here or in another tab, show up here.
   const off = ctx.on((event) => {
     if (event.type === 'config') void load();
+    if ((event.type === 'health' || event.type === 'state') && lastView) show(lastView);
   });
   void load();
   const dialog = modal(
@@ -473,6 +508,7 @@ function chooseAgents(
     if (!picker) return;
     start.disabled = true;
     try {
+      saveLastLanguage(language);
       const started = await api.post<AnalysisSummary[]>('/api/analyses', {
         sessions: chosen.map((s) => s.id),
         ...(live ? { live: true } : {}),

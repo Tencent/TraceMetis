@@ -179,6 +179,7 @@
   "shell.static.subagent": "subagent",
   "shell.static.empty": "This page contains no analyses.",
   "shell.table.chooseProvider": "Choose a defined provider",
+  "shell.table.noLoggedInAgent": "No logged-in agent",
   "shell.table.oneLine": "One line only",
   "shell.table.enterModel": "Enter the model the provider serves",
   "shell.table.modelsFound": "{n} models found. Choose one, or type any name.",

@@ -1673,14 +1673,16 @@ button.health-state:hover {
   text-align: left;
 }
 
-button.tile {
+button.tile,
+.tile.source {
   cursor: pointer;
   transition:
     border-color 0.15s,
     box-shadow 0.15s;
 }
 
-button.tile:hover {
+button.tile:hover,
+.tile.source:hover {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   box-shadow: 0 4px 14px rgb(16 40 30 / 9%);
 }
@@ -1745,6 +1747,10 @@ button.tile:hover {
 .tile-name.mono {
   font-family: var(--mono);
   font-size: 13.5px;
+}
+
+.tile.source .tile-name {
+  padding-right: 28px;
 }
 
 .tile.source .tile-name,

@@ -179,6 +179,7 @@
   "shell.static.subagent": "子智能体",
   "shell.static.empty": "这个页面不包含任何分析。",
   "shell.table.chooseProvider": "请选择已定义的服务商",
+  "shell.table.noLoggedInAgent": "无已登录的智能体",
   "shell.table.oneLine": "只能填写一行",
   "shell.table.enterModel": "请填写该服务商提供的模型",
   "shell.table.modelsFound": "找到 {n} 个模型。可从中选择，也可输入任意名称。",

@@ -822,6 +822,10 @@ export class Workbench implements WebHost {
     return join(this.options.workDirectory, 'analyses', 'last-agents.json');
   }
 
+  private get lastLanguagePath() {
+    return join(this.options.workDirectory, 'analyses', 'last-language.json');
+  }
+
   async config(): Promise<ConfigView> {
     this.requireLibrary();
     const view = await configView(this.options.configPath);
@@ -829,13 +833,27 @@ export class Workbench implements WebHost {
       (text) => JSON.parse(text) as AgentChoices,
       () => undefined,
     );
-    return last ? { ...view, lastUsed: last } : view;
+    const lastLanguage = await readFile(this.lastLanguagePath, 'utf8').then(
+      (text) => {
+        const parsed = JSON.parse(text);
+        return LANGUAGES.includes(parsed) ? (parsed as Language) : undefined;
+      },
+      () => undefined,
+    );
+    return {
+      ...view,
+      ...(last ? { lastUsed: last } : {}),
+      ...(lastLanguage ? { lastLanguage } : {}),
+    };
   }
 
   async saveConfig(input: ConfigInput): Promise<ConfigView> {
     this.requireLibrary();
-    const before = (await readConfig(this.options.configPath)).providers;
+    const prevConfig = await readConfig(this.options.configPath);
+    const before = prevConfig.providers;
     const view = await saveConfigView(this.options.configPath, input);
+    if (input.language !== prevConfig.language)
+      await rm(this.lastLanguagePath, { force: true }).catch(() => {});
     this.limitFrom(await readConfig(this.options.configPath));
     await this.library?.rescope();
     this.emit({ type: 'config' });
@@ -1184,7 +1202,7 @@ export class Workbench implements WebHost {
     const config = await readConfig(this.options.configPath);
     this.limitFrom(config);
     const chosen = agentArgs(config, request.agents);
-    const language = request.language ?? config.language ?? 'en';
+    const language = request.language ?? config.language ?? config.uiLanguage ?? 'en';
     const details: DetailsSetting = (request.details ?? config.details === 'all') ? 'all' : 'none';
     const started: AnalysisSummary[] = [];
     for (const entry of entries) {
@@ -1212,6 +1230,7 @@ export class Workbench implements WebHost {
       started.push(t.summary!);
     }
     if (request.agents) await writeJson(this.lastUsedPath, request.agents);
+    if (request.language) await writeJson(this.lastLanguagePath, request.language);
     this.analysesChanged();
     return started;
   }
@@ -1879,7 +1898,12 @@ export class Workbench implements WebHost {
     }
 
     const config = await readConfig(this.options.configPath);
-    const language = t.files?.manifest?.language ?? t.record.language ?? config.language ?? 'en';
+    const language =
+      t.files?.manifest?.language ??
+      t.record.language ??
+      config.language ??
+      config.uiLanguage ??
+      'en';
     const directory = join(this.options.workDirectory, 'analyses', `sub-${id}-${sa.id}`);
     const title = sa.agentType ? `[${sa.agentType}] ${sa.description}` : sa.description;
     const record: AnalysisRecord = {

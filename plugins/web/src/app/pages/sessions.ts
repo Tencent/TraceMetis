@@ -50,7 +50,7 @@ type Location = 'all' | 'local' | `ssh:${string}`;
 const localScan = () => t('sessions.list.localScan');
 const remoteScan = (host: string) => t('sessions.list.remoteScan', { host });
 
-export const sessionsPage: Page = (container, ctx) => {
+export const sessionsPage: Page = (container, ctx, param) => {
   let sessions: readonly SessionEntry[] = [];
   let runs = new Map<string, AnalysisSummary[]>();
   /** The analysis running or queued for a session; a second one is not started. */
@@ -67,9 +67,11 @@ export const sessionsPage: Page = (container, ctx) => {
   let concurrency = { saved: 2, max: 8 };
   /** The bar's choice for the current selection; the saved number until one is made. */
   let parallel: number | undefined;
+  const initialAgent: 'all' | AgentFormat =
+    param && (AGENT_FORMATS as readonly string[]).includes(param) ? (param as AgentFormat) : 'all';
   const filter = {
     q: '',
-    agent: 'all' as 'all' | AgentFormat,
+    agent: initialAgent,
     where: 'all' as Location,
     subagents: false,
     active: false,
@@ -133,12 +135,18 @@ export const sessionsPage: Page = (container, ctx) => {
       'aria-label': t('sessions.list.agent'),
       onchange: () => {
         filter.agent = agent.value as typeof filter.agent;
+        history.replaceState(
+          null,
+          '',
+          filter.agent === 'all' ? '#/sessions' : `#/sessions/${encodeURIComponent(filter.agent)}`,
+        );
         renderList();
       },
     },
     h('option', { value: 'all' }, t('sessions.list.allAgents')),
     AGENT_FORMATS.map((f) => h('option', { value: f }, AGENT_NAMES[f])),
   );
+  agent.value = filter.agent;
   /** Shown once sessions come from SSH hosts; lists the hosts they come from. */
   const hostFilter = h('select', {
     'aria-label': t('sessions.list.location'),

@@ -31,14 +31,14 @@ import {
 import { api } from '../api.js';
 import type { AppContext } from '../app.js';
 import { h, modal, replace, toast, type Child } from '../dom.js';
-import { localized, t, uiLocale } from '../i18n.js';
+import { localized, t, uiLanguage, uiLocale } from '../i18n.js';
 import { icon } from '../icons.js';
 import { FORMAT_LOGOS, logo } from '../logos.js';
 import { helpTip } from '../tooltip.js';
 import { openCleanUp } from './clean-up.js';
 import { providerTiles } from './providers.js';
 import { openSources } from './sources.js';
-import { LANGUAGE_OPTIONS } from './start.js';
+import { LANGUAGE_OPTIONS, forgetLastLanguage } from './start.js';
 
 /** The default and stage rows are the agents table's. Providers save on their own. */
 interface Draft extends AgentRows {
@@ -1039,7 +1039,10 @@ export function openSettings(ctx: AppContext, section?: string) {
         field(
           t('settings.language'),
           t('settings.language.help'),
-          choices(LANGUAGE_OPTIONS, d.language, 'en', (x) => (d.language = x)),
+          choices(LANGUAGE_OPTIONS, d.language, uiLanguage(), (x) => {
+            d.language = x;
+            forgetLastLanguage();
+          }),
         ),
         field(
           t('settings.details'),

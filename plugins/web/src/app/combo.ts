@@ -248,10 +248,13 @@ export function combo(
       if (!picking) open(false);
     });
     input.addEventListener('blur', close);
-    if (settings.openOnClick)
-      input.addEventListener('mousedown', () => {
+    if (settings.openOnClick) {
+      const openList = () => {
         if (list.hidden && !input.disabled) open(true);
-      });
+      };
+      input.addEventListener('mousedown', openList);
+      input.addEventListener('click', openList);
+    }
     input.addEventListener('keydown', (e) => {
       const rows = reachable();
       const shown = Math.min(items.length, SHOWN);

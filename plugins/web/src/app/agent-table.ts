@@ -251,6 +251,7 @@ export function agentTable(o: AgentTableOptions) {
     everyRow.map(([stage, row]) => row.client || o.fallback(stage).base.client || BUILT_IN.client);
   /** Asks a provider, or an agent's own login, for its models unless they are known. */
   const discover = (provider: string, agent: string) => {
+    if (!provider && !agent) return;
     const known = o.discoveries.get(provider || loginKey(agent));
     if (known?.busy || known?.found) return;
     const done = () => o.changed(false);
@@ -365,6 +366,7 @@ export function agentTable(o: AgentTableOptions) {
     const found = discovered();
     const models = combo(model, found?.found ?? [], {
       fuzzy: true,
+      openOnClick: true,
       action: discoverAction(found),
       clear: t('shell.table.clearModel'),
     });
@@ -397,11 +399,13 @@ export function agentTable(o: AgentTableOptions) {
       models.update(now?.found ?? [], discoverAction(now));
       discovery.textContent = now?.failed ? (now.message ?? '') : '';
       discovery.hidden = !now?.failed;
-      firstOption(
-        client,
-        'client',
-        labelled('client', agentLabel(base.client), agentLabel(BUILT_IN.client)),
-      );
+      if (!base.client) firstOption(client, undefined, t('shell.table.noLoggedInAgent'));
+      else
+        firstOption(
+          client,
+          'client',
+          labelled('client', agentLabel(base.client), agentLabel(base.client)),
+        );
       const ownModel = !!r.model.trim();
       // Without a provider or model of its own the row takes those it falls back to, unless
       // they are another agent's own login; choosing no provider clears the model.
