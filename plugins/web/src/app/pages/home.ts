@@ -49,7 +49,10 @@ const ENGINES: Readonly<
   pi: {
     name: 'Pi',
     logo: 'pi',
-    login: [[t('sessions.home.run'), 'pi']],
+    login: [
+      [t('sessions.home.run'), 'pi'],
+      [t('sessions.home.thenType'), '/login'],
+    ],
   },
   cursor: {
     name: 'Cursor',
@@ -59,7 +62,10 @@ const ENGINES: Readonly<
   codebuddy: {
     name: 'CodeBuddy',
     logo: 'codebuddy',
-    login: [[t('sessions.home.run'), 'codebuddy']],
+    login: [
+      [t('sessions.home.run'), 'codebuddy'],
+      [t('sessions.home.thenType'), '/login'],
+    ],
   },
   antigravity: {
     name: 'Antigravity',
@@ -543,47 +549,42 @@ export const homePage: Page = (container, ctx) => {
           JSON.stringify(ctx.state.scanRoots[f]) !== JSON.stringify(ctx.state.defaultScanRoots[f]);
         return h(
           'div',
-          {
-            class: 'tile source',
-            role: 'button',
-            tabindex: '0',
-            title: t('sessions.home.tileOpenTitle', { name: AGENT_NAMES[f] }),
-            onclick: () => openAgentSessions(f),
-            onkeydown: (event: Event) => {
-              if (event.target !== event.currentTarget) return;
-              const { key } = event as KeyboardEvent;
-              if (key === 'Enter' || key === ' ') {
-                event.preventDefault();
-                openAgentSessions(f);
-              }
-            },
-          },
+          { class: 'tile source' },
           h(
-            'span',
-            { class: 'tile-head' },
-            h('span', { class: 'tile-icon brand' }, logo(FORMAT_LOGOS[f])),
+            'button',
+            {
+              type: 'button',
+              class: 'tile-main',
+              title: t('sessions.home.tileOpenTitle', { name: AGENT_NAMES[f] }),
+              onclick: () => openAgentSessions(f),
+            },
             h(
               'span',
-              { class: 'tile-text' },
-              h('span', { class: 'tile-name' }, AGENT_NAMES[f]),
+              { class: 'tile-head' },
+              h('span', { class: 'tile-icon brand' }, logo(FORMAT_LOGOS[f])),
               h(
                 'span',
-                { class: 'tile-sub' },
-                custom ? t('sessions.home.customFolders') : SOURCES[f].what,
+                { class: 'tile-text' },
+                h('span', { class: 'tile-name' }, AGENT_NAMES[f]),
+                h(
+                  'span',
+                  { class: 'tile-sub' },
+                  custom ? t('sessions.home.customFolders') : SOURCES[f].what,
+                ),
               ),
             ),
-          ),
-          h(
-            'span',
-            {
-              class: 'tile-count',
-              title: tp('sessions.home.inListOne', 'sessions.home.inListOther', count ?? 0),
-            },
-            num(count ?? 0),
             h(
-              'small',
-              null,
-              count === 1 ? t('sessions.home.unitOne') : t('sessions.home.unitOther'),
+              'span',
+              {
+                class: 'tile-count',
+                title: tp('sessions.home.inListOne', 'sessions.home.inListOther', count ?? 0),
+              },
+              num(count ?? 0),
+              h(
+                'small',
+                null,
+                count === 1 ? t('sessions.home.unitOne') : t('sessions.home.unitOther'),
+              ),
             ),
           ),
           h(
@@ -596,10 +597,7 @@ export const homePage: Page = (container, ctx) => {
                 class: 'tile-action',
                 title: t('sessions.home.tileTitle', { name: AGENT_NAMES[f] }),
                 'aria-label': t('sessions.home.editTitle', { name: AGENT_NAMES[f] }),
-                onclick: (event: Event) => {
-                  event.stopPropagation();
-                  openSources(ctx, f);
-                },
+                onclick: () => openSources(ctx, f),
               },
               icon('settings'),
             ),

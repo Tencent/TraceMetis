@@ -239,6 +239,7 @@ async function piLogin(): Promise<Probe> {
 async function codebuddyLogin(): Promise<Probe> {
   try {
     const models = await listAgentModels('codebuddy', AbortSignal.timeout(CHECK_TIMEOUT_MS));
+    if (!models.length) return { state: 'down', detail: 'Not logged in; run codebuddy and /login' };
     return { state: 'ok', detail: `Logged in; lists ${models.length} models` };
   } catch (error) {
     const code = (error as { code?: unknown }).code;

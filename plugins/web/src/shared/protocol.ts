@@ -604,7 +604,7 @@ export interface ConfigView {
   readonly exists: boolean;
   /** Unset means `last`. */
   readonly prefill?: Prefill;
-  /** Default language of new analyses; unset means English. */
+  /** Default language of new analyses; unset follows the interface language, else English. */
   readonly language?: Language;
   /** Whether new analyses write detail cards by default; unset means `none`. */
   readonly details?: DetailsSetting;

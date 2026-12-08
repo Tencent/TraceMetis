@@ -192,7 +192,11 @@ export async function runGoalAnalysis(
         )?.language
       : undefined;
     const language: Language =
-      (flags.language as Language | undefined) ?? savedLanguage ?? config.language ?? 'en';
+      (flags.language as Language | undefined) ??
+      savedLanguage ??
+      config.language ??
+      config.uiLanguage ??
+      'en';
     const locale = localeOf(language);
     const standards = goalStandards(
       await readStandards(flags['standards-dir'], language),

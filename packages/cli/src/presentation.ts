@@ -200,7 +200,11 @@ export async function runPresentation(
         'Presentations made before runs recorded their language cannot be resumed; start this one again in a new directory',
       );
     const language: Language =
-      (v.language as Language | undefined) ?? saved?.language ?? config.language ?? 'en';
+      (v.language as Language | undefined) ??
+      saved?.language ??
+      config.language ??
+      config.uiLanguage ??
+      'en';
     const inputs: Inputs = {
       'analysis.snapshot': snapshot,
       'trace.actions': actions,

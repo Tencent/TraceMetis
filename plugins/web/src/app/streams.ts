@@ -68,15 +68,14 @@ const ALIVE_MS = 30_000;
  */
 class SharedStreams {
   private readonly port: MessagePort;
+  private readonly probe: Probe;
   private next = 1;
   private readonly listeners = new Map<number, { path: string; handlers: StreamHandlers }>();
   private readonly own = new Map<number, () => void>();
   private broken = false;
 
-  constructor(
-    worker: SharedWorker,
-    private readonly probe: Probe,
-  ) {
+  constructor(worker: SharedWorker, probe: Probe) {
+    this.probe = probe;
     this.port = worker.port;
     this.port.onmessage = (event: MessageEvent<FromStreams>) => this.receive(event.data);
     worker.onerror = () => this.fallBack();

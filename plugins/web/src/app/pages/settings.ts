@@ -38,13 +38,13 @@ import { helpTip } from '../tooltip.js';
 import { openCleanUp } from './clean-up.js';
 import { providerTiles } from './providers.js';
 import { openSources } from './sources.js';
-import { LANGUAGE_OPTIONS, forgetLastLanguage } from './start.js';
+import { LANGUAGE_OPTIONS } from './start.js';
 
 /** The default and stage rows are the agents table's. Providers save on their own. */
 interface Draft extends AgentRows {
   /** Empty means `last`, the default. */
   prefill: string;
-  /** Empty means English, the default. */
+  /** Empty follows the interface language, else English. */
   language: string;
   /** Empty means `none`, the default. */
   details: string;
@@ -737,6 +737,7 @@ export function openSettings(ctx: AppContext, section?: string) {
     value: string,
     defaultId: string,
     set: (v: string) => void,
+    omittable = true,
   ) =>
     h(
       'div',
@@ -754,7 +755,7 @@ export function openSettings(ctx: AppContext, section?: string) {
                 ? t('settings.choice.useDefault', { label: o.label })
                 : t('settings.choice.use', { label: o.label }),
             onclick: () => {
-              set(o.id === defaultId ? '' : o.id);
+              set(omittable && o.id === defaultId ? '' : o.id);
               render();
             },
           },
@@ -1039,10 +1040,13 @@ export function openSettings(ctx: AppContext, section?: string) {
         field(
           t('settings.language'),
           t('settings.language.help'),
-          choices(LANGUAGE_OPTIONS, d.language, uiLanguage(), (x) => {
-            d.language = x;
-            forgetLastLanguage();
-          }),
+          choices(
+            LANGUAGE_OPTIONS,
+            d.language,
+            uiLanguage(),
+            (x) => (d.language = x),
+            uiLanguage() === (ctx.state.uiLanguage ?? 'en'),
+          ),
         ),
         field(
           t('settings.details'),

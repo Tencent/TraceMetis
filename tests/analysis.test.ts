@@ -696,6 +696,12 @@ test('analyses are written in English by default or in the chosen language, whic
   assert.equal(await chinese.run(['--resume', '--language', 'en']), 1);
   assert.match(chinese.errors(), /differ from the saved analysis/);
   assert.equal(chinese.model.calls.length, before);
+
+  const fromUiLanguage = await fixture(t, 'claude-code', 9);
+  fromUiLanguage.configuration.uiLanguage = 'zh';
+  assert.equal(await fromUiLanguage.run(), 0, fromUiLanguage.errors());
+  assert.equal((await json(join(fromUiLanguage.out, 'analysis.manifest.json'))).language, 'zh');
+  assert.equal((await json(join(fromUiLanguage.out, 'session.presentation.json'))).locale, 'zh-CN');
 });
 
 test('system defaults flow through all stages and resume without injecting model overrides', async (t) => {

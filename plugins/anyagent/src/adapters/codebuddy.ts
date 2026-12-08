@@ -13,6 +13,35 @@ import type {
 import { AnyAgentError, abortable, object, string } from '../core/errors.js';
 import { checkOptions, modelChoices, silentPrompt } from './shared.js';
 
+const CHILD_EXIT_GRACE_MS = 2_000;
+
+function waitForChildClose(
+  child: ChildProcess | null | undefined,
+  graceMs = CHILD_EXIT_GRACE_MS,
+): Promise<void> | undefined {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return undefined;
+  return new Promise<void>((resolve) => {
+    let forceTimer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => {
+      clearTimeout(timer);
+      clearTimeout(forceTimer);
+      resolve();
+    };
+    child.once('close', done);
+    const timer = setTimeout(() => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        done();
+        return;
+      }
+      forceTimer = setTimeout(done, 200);
+      forceTimer.unref?.();
+    }, graceMs);
+    timer.unref?.();
+  });
+}
+
 type CodeBuddyModule = Pick<
   typeof CodeBuddySdk,
   'unstable_v2_createSession' | 'unstable_v2_resumeSession'
@@ -34,6 +63,7 @@ export class CodeBuddyAdapter implements AgentAdapter {
       load?: () => Promise<unknown>;
       pathToCodebuddyCode?: string;
       env?: Record<string, string | undefined>;
+      exitGraceMs?: number;
     } = {},
   ) {}
   validate(_agent: AgentDefinition, options: SessionOptions): void {
@@ -97,11 +127,7 @@ export class CodeBuddyAdapter implements AgentAdapter {
         cleanup?: () => void;
         transport?: { process?: ChildProcess | null };
       };
-      const child = internal.transport?.process;
-      const closed =
-        child && child.exitCode === null && child.signalCode === null
-          ? new Promise<void>((resolve) => child.once('close', () => resolve()))
-          : undefined;
+      const closed = waitForChildClose(internal.transport?.process, this.options.exitGraceMs);
       internal.cleanup?.();
       await closed;
     }

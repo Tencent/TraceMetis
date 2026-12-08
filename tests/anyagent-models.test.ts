@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import {
   ClaudeAdapter,
@@ -98,6 +99,59 @@ test('CodeBuddy checks accountInfo when present and cleans up the query session'
   account = { userId: 'u-1', token: 'tok-1' };
   assert.deepEqual(await adapter.listModels(signal()), [{ id: 'glm-5.0', name: 'GLM-5.0' }]);
   assert.equal(cleaned, true);
+});
+
+test('CodeBuddy escalates to SIGKILL when its child process does not exit after cleanup', async () => {
+  const graceful = Object.assign(new EventEmitter(), {
+    exitCode: null as number | null,
+    signalCode: null as NodeJS.Signals | null,
+    killed: false,
+    kill: () => {
+      graceful.killed = true;
+      return true;
+    },
+  });
+  const fastAdapter = new CodeBuddyAdapter({
+    exitGraceMs: 20,
+    load: async () => ({
+      query: () => ({
+        accountInfo: async () => ({ userId: 'u-1', token: 'tok-1' }),
+        supportedModels: async () => [{ id: 'glm-5.0', name: 'GLM-5.0' }],
+        transport: { process: graceful },
+        cleanup: () => {
+          graceful.exitCode = 0;
+          graceful.emit('close', 0, null);
+        },
+      }),
+    }),
+  });
+  assert.deepEqual(await fastAdapter.listModels(signal()), [{ id: 'glm-5.0', name: 'GLM-5.0' }]);
+  assert.equal(graceful.killed, false);
+
+  const signals: (NodeJS.Signals | number | undefined)[] = [];
+  const hung = Object.assign(new EventEmitter(), {
+    exitCode: null as number | null,
+    signalCode: null as NodeJS.Signals | null,
+    kill: (sig?: NodeJS.Signals | number) => {
+      signals.push(sig);
+      hung.signalCode = 'SIGKILL';
+      hung.emit('close', null, 'SIGKILL');
+      return true;
+    },
+  });
+  const hungAdapter = new CodeBuddyAdapter({
+    exitGraceMs: 20,
+    load: async () => ({
+      query: () => ({
+        accountInfo: async () => ({ userId: 'u-1', token: 'tok-1' }),
+        supportedModels: async () => [{ id: 'glm-5.0', name: 'GLM-5.0' }],
+        transport: { process: hung },
+        cleanup: () => {},
+      }),
+    }),
+  });
+  assert.deepEqual(await hungAdapter.listModels(signal()), [{ id: 'glm-5.0', name: 'GLM-5.0' }]);
+  assert.deepEqual(signals, ['SIGKILL']);
 });
 
 test('CodeBuddy without a query function says it cannot list models', async () => {

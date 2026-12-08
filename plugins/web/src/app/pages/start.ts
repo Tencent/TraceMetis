@@ -137,34 +137,6 @@ export const LANGUAGE_OPTIONS: readonly ConfigOption[] = [
   { id: 'zh', label: '中文' },
 ];
 
-const LAST_LANGUAGE_KEY = 'tracemetis.start.language';
-
-function savedLastLanguage(): Language | undefined {
-  try {
-    const raw = localStorage.getItem(LAST_LANGUAGE_KEY);
-    return raw === 'en' || raw === 'zh' ? raw : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function saveLastLanguage(language: Language | undefined) {
-  if (!language) return;
-  try {
-    localStorage.setItem(LAST_LANGUAGE_KEY, language);
-  } catch {
-    // Private windows may refuse storage.
-  }
-}
-
-export function forgetLastLanguage() {
-  try {
-    localStorage.removeItem(LAST_LANGUAGE_KEY);
-  } catch {
-    // Private windows may refuse storage.
-  }
-}
-
 /** The language of the latest analysis that records one, from analyses oldest first. */
 export const lastLanguage = (analyses: readonly AnalysisSummary[] | undefined) =>
   analyses?.findLast((a) => a.language)?.language;
@@ -279,7 +251,7 @@ function chooseAgents(
     h('p', { class: 'muted' }, t('sessions.start.loading')),
   );
   const prefill = h('span', { class: 'muted' });
-  // The sessions' last language when they agree, else the saved default, else English.
+  // The sessions' last language when they agree, else the last start's or saved default, else the UI language.
   const previous = chosen.map((s) => options.lastLanguage?.(s));
   const agreed = previous.every((l) => l === previous[0]) ? previous[0] : undefined;
   let language: Language | undefined;
@@ -355,11 +327,8 @@ function chooseAgents(
           : t('sessions.start.prefillSettings');
     }
     if (!language) {
-      const remembered =
-        (view.prefill ?? 'last') === 'last'
-          ? (savedLastLanguage() ?? view.lastLanguage ?? agreed)
-          : agreed;
-      language = remembered ?? view.language ?? uiLanguage();
+      const remembered = (view.prefill ?? 'last') === 'last' ? view.lastLanguage : undefined;
+      language = agreed ?? remembered ?? view.language ?? uiLanguage();
       showLanguage();
     }
     picker.show(view, ctx.state.health);
@@ -508,7 +477,6 @@ function chooseAgents(
     if (!picker) return;
     start.disabled = true;
     try {
-      saveLastLanguage(language);
       const started = await api.post<AnalysisSummary[]>('/api/analyses', {
         sessions: chosen.map((s) => s.id),
         ...(live ? { live: true } : {}),

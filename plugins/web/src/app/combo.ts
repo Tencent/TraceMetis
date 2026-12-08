@@ -26,6 +26,8 @@ export interface ComboOptions {
   readonly fuzzy?: boolean;
   /** A click in the input opens the list, as it does a select. */
   readonly openOnClick?: boolean;
+  /** Elements below the input that an open list should not cover when opening downward. */
+  readonly below?: readonly HTMLElement[];
   /** What the list says while it has no suggestions and no action, such as that they load. */
   readonly empty?: string | (() => string);
   /** Says that typed text matching no suggestion is used as it is. */
@@ -107,12 +109,16 @@ export function combo(
   const place = () => {
     if (list.hidden) return;
     const box = wrap.getBoundingClientRect();
-    const below = innerHeight - box.bottom - LIST_GAP - LIST_MARGIN;
+    const lower = (settings.below ?? []).reduce(
+      (end, el) => (el.hidden ? end : Math.max(end, el.getBoundingClientRect().bottom)),
+      box.bottom,
+    );
+    const below = innerHeight - lower - LIST_GAP - LIST_MARGIN;
     const above = box.top - LIST_GAP - LIST_MARGIN;
     const up = below < Math.min(LIST_MAX, list.scrollHeight) && above > below;
     list.style.setProperty('--combo-width', `${box.width}px`);
     list.style.maxHeight = `${Math.max(0, Math.min(LIST_MAX, up ? above : below))}px`;
-    list.style.top = up ? '' : `${box.bottom + LIST_GAP}px`;
+    list.style.top = up ? '' : `${lower + LIST_GAP}px`;
     list.style.bottom = up ? `${innerHeight - box.top + LIST_GAP}px` : '';
     const right = innerWidth - list.offsetWidth - LIST_MARGIN;
     list.style.left = `${Math.max(LIST_MARGIN, Math.min(box.left, right))}px`;

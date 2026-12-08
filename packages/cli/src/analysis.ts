@@ -351,7 +351,11 @@ export async function runAnalysis(
     const config = host.configuration ?? (await readConfig());
     // A resumed analysis keeps its language.
     const language: Language =
-      (v.language as Language | undefined) ?? savedManifest?.language ?? config.language ?? 'en';
+      (v.language as Language | undefined) ??
+      savedManifest?.language ??
+      config.language ??
+      config.uiLanguage ??
+      'en';
     const asked = v.details ?? [];
     /** The cards asked for before, with those this invocation asks for. */
     const ask = (before: DetailTargets): DetailTargets =>

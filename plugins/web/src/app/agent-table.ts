@@ -247,8 +247,7 @@ export function agentTable(o: AgentTableOptions) {
     ...STAGES.map((s) => [s, o.rows.stages[s]] as const),
   ];
   /** The agent each row runs on, the default row first. */
-  const agents = () =>
-    everyRow.map(([stage, row]) => row.client || o.fallback(stage).base.client || BUILT_IN.client);
+  const agents = () => everyRow.map(([stage, row]) => row.client || o.fallback(stage).base.client);
   /** Asks a provider, or an agent's own login, for its models unless they are known. */
   const discover = (provider: string, agent: string) => {
     if (!provider && !agent) return;
@@ -330,9 +329,17 @@ export function agentTable(o: AgentTableOptions) {
     );
     provider.value = r.provider;
 
+    const providerError = h('div', { class: 'field-error', hidden: true });
+    const modelError = h('div', { class: 'field-error', hidden: true });
+    const discovery = h('div', { class: 'discovery failed', hidden: true });
+
     /** The agent that serves the row, whose own login is used when no provider is chosen. */
-    const agentOf = () => r.client || o.fallback(stage).base.client || BUILT_IN.client;
-    const discovered = () => o.discoveries.get(r.provider || loginKey(agentOf()));
+    const agentOf = () => r.client || o.fallback(stage).base.client;
+    const discovered = () => {
+      if (r.provider) return o.discoveries.get(r.provider);
+      const agent = agentOf();
+      return agent ? o.discoveries.get(loginKey(agent)) : undefined;
+    };
     const model = h('input', {
       type: 'text',
       value: r.model,
@@ -345,8 +352,9 @@ export function agentTable(o: AgentTableOptions) {
       },
     });
     /** The list's own row asks for the models, says while it waits, then offers asking again. */
-    const discoverAction = (found: Discovery | undefined): ComboAction => {
+    const discoverAction = (found: Discovery | undefined): ComboAction | undefined => {
       const agent = agentOf();
+      if (!r.provider && !agent) return undefined;
       return {
         label: found?.busy
           ? t('shell.table.discovering')
@@ -364,10 +372,12 @@ export function agentTable(o: AgentTableOptions) {
       };
     };
     const found = discovered();
+    const initialAction = discoverAction(found);
     const models = combo(model, found?.found ?? [], {
       fuzzy: true,
       openOnClick: true,
-      action: discoverAction(found),
+      below: [discovery, modelError],
+      ...(initialAction ? { action: initialAction } : {}),
       clear: t('shell.table.clearModel'),
     });
 
@@ -385,9 +395,6 @@ export function agentTable(o: AgentTableOptions) {
     );
     effort.value = r.effort;
 
-    const providerError = h('div', { class: 'field-error', hidden: true });
-    const modelError = h('div', { class: 'field-error', hidden: true });
-    const discovery = h('div', { class: 'discovery failed', hidden: true });
     /** Labels of the default row's fields in the dialog, saying when Settings decide. */
     const tags: Partial<Record<Field, HTMLElement>> =
       dialog && !stage
@@ -451,11 +458,14 @@ export function agentTable(o: AgentTableOptions) {
         };
         const controls: Record<Field, HTMLElement> = { client, provider, model, effort };
         for (const field of Object.keys(controls) as Field[]) {
+          const hasSource = !!o.fallback(stage).from(field);
           controls[field].classList.toggle('inherit', inherited[field]);
-          if (inherited[field] && sources[field]) controls[field].title = sources[field];
+          if (inherited[field] && hasSource && sources[field])
+            controls[field].title = sources[field];
           else controls[field].removeAttribute('title');
           const tag = tags[field];
-          if (tag) tag.textContent = inherited[field] ? t('shell.table.asInSettings') : '';
+          if (tag)
+            tag.textContent = inherited[field] && hasSource ? t('shell.table.asInSettings') : '';
         }
       }
       const problems = rowProblems(r, o.providers());
