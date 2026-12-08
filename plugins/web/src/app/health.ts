@@ -7,7 +7,10 @@ import { t, type MessageKey } from './i18n.js';
 const AGENT_LABELS: Readonly<Record<string, string>> = {
   claude: 'Claude Code',
   codex: 'Codex',
+  pi: 'Pi',
   cursor: 'Cursor',
+  codebuddy: 'CodeBuddy',
+  antigravity: 'Antigravity',
 };
 
 const STATE_KEYS: Readonly<

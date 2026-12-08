@@ -77,6 +77,29 @@ test('CodeBuddy reads the id and name fields its CLI answers with', async () => 
   assert.equal(seen.sent, false);
 });
 
+test('CodeBuddy checks accountInfo when present and cleans up the query session', async () => {
+  let account: Record<string, unknown> = {};
+  let cleaned = false;
+  const adapter = new CodeBuddyAdapter({
+    load: async () => ({
+      query: () => ({
+        accountInfo: async () => account,
+        supportedModels: async () => [{ id: 'glm-5.0', name: 'GLM-5.0' }],
+        cleanup: () => {
+          cleaned = true;
+        },
+      }),
+    }),
+  });
+  await assert.rejects(adapter.listModels(signal()), { code: 'AUTHENTICATION_REQUIRED' });
+  assert.equal(cleaned, true);
+
+  cleaned = false;
+  account = { userId: 'u-1', token: 'tok-1' };
+  assert.deepEqual(await adapter.listModels(signal()), [{ id: 'glm-5.0', name: 'GLM-5.0' }]);
+  assert.equal(cleaned, true);
+});
+
 test('CodeBuddy without a query function says it cannot list models', async () => {
   const adapter = new CodeBuddyAdapter({
     load: async () => ({

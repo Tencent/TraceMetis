@@ -75,6 +75,14 @@ export class CodeBuddyAdapter implements AgentAdapter {
       },
     });
     try {
+      if (typeof session.accountInfo === 'function') {
+        const account = object(await abortable(session.accountInfo(), signal));
+        if (!string(account.userId) && !string(account.uid) && !string(account.token))
+          throw new AnyAgentError(
+            'AUTHENTICATION_REQUIRED',
+            'Not logged in to CodeBuddy; run codebuddy and /login.',
+          );
+      }
       // The CLI answers with `id` and `name`, unlike the `value` its declarations name.
       return modelChoices(await abortable(session.supportedModels(), signal), (m) => ({
         id: m.value ?? m.id,
@@ -84,6 +92,7 @@ export class CodeBuddyAdapter implements AgentAdapter {
     } finally {
       silent.end();
       abortController.abort();
+      (session as unknown as { cleanup?: () => void }).cleanup?.();
     }
   }
   async run(

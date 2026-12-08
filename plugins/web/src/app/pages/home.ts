@@ -45,13 +45,21 @@ const ENGINES: Readonly<
     logo: 'codex',
     login: [[t('sessions.home.run'), 'codex login']],
   },
-  pi: { name: 'Pi', logo: 'pi' },
+  pi: {
+    name: 'Pi',
+    logo: 'pi',
+    login: [[t('sessions.home.run'), 'pi']],
+  },
   cursor: {
     name: 'Cursor',
     logo: 'cursor',
     login: [[t('sessions.home.run'), 'npx agent-sdk login']],
   },
-  codebuddy: { name: 'CodeBuddy', logo: 'codebuddy' },
+  codebuddy: {
+    name: 'CodeBuddy',
+    logo: 'codebuddy',
+    login: [[t('sessions.home.run'), 'codebuddy']],
+  },
   antigravity: {
     name: 'Antigravity',
     logo: 'antigravity',

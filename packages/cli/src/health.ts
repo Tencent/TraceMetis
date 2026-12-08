@@ -6,11 +6,11 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { listAgentModels, type AgentCall, type AgentClient } from '@tracemetis/model-anyagent';
 import { HostError, type HealthState } from '@tracemetis/web';
-import type { ProviderConfig } from './config.js';
+import { AGENT_CLIENTS, type ProviderConfig } from './config.js';
 import { listModels, type AgentModelLister } from './config-editor.js';
 
-/** Agents whose login the service shows; the others have no local status command. */
-export const HEALTH_AGENTS = ['claude', 'codex', 'cursor', 'antigravity'] as const;
+/** Agents whose login the service shows. */
+export const HEALTH_AGENTS = AGENT_CLIENTS;
 export type HealthAgent = (typeof HEALTH_AGENTS)[number];
 
 export type Probe = { readonly state: HealthState; readonly detail: string };
@@ -174,7 +174,9 @@ async function agentLogin(client: HealthAgent): Promise<Probe> {
     const method = typeof status.authMethod === 'string' ? status.authMethod : '';
     return { state: 'ok', detail: `Logged in (${AUTH_METHODS[method] ?? (method || 'login')})` };
   }
+  if (client === 'pi') return piLogin();
   if (client === 'cursor') return cursorLogin();
+  if (client === 'codebuddy') return codebuddyLogin();
   if (client === 'antigravity') return antigravityLogin();
   const result = await run('codex', ['login', 'status']);
   if (result.missing) return npmMissing('codex');
@@ -217,6 +219,35 @@ async function cursorLogin(): Promise<Probe> {
   if (/did not authenticate/i.test(said))
     return { state: 'down', detail: 'Cursor refused the stored credential; sign in again' };
   return { state: 'unknown', detail: 'agent-sdk whoami gave no answer' };
+}
+
+/** Lists the models whose Pi providers have a login or key; no turn or network call runs. */
+async function piLogin(): Promise<Probe> {
+  try {
+    const models = await listAgentModels('pi', AbortSignal.timeout(CHECK_TIMEOUT_MS));
+    if (!models.length) return { state: 'down', detail: 'Not logged in; run pi and /login' };
+    return { state: 'ok', detail: `Logged in; lists ${models.length} models` };
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === 'SDK_UNAVAILABLE')
+      return { state: 'missing', detail: 'The Pi SDK is not installed' };
+    return { state: 'unknown', detail: 'Pi could not check its credentials' };
+  }
+}
+
+/** Asks the CodeBuddy SDK for the local account and its models; no turn starts. */
+async function codebuddyLogin(): Promise<Probe> {
+  try {
+    const models = await listAgentModels('codebuddy', AbortSignal.timeout(CHECK_TIMEOUT_MS));
+    return { state: 'ok', detail: `Logged in; lists ${models.length} models` };
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === 'SDK_UNAVAILABLE')
+      return { state: 'missing', detail: 'The CodeBuddy SDK is not installed' };
+    if (code === 'AUTHENTICATION_REQUIRED')
+      return { state: 'down', detail: 'Not logged in; run codebuddy and /login' };
+    return { state: 'unknown', detail: 'CodeBuddy gave no answer' };
+  }
 }
 
 /** Lists the models of the Antigravity account, which needs its sign-in; no turn starts. */

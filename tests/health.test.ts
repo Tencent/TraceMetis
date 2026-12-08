@@ -58,3 +58,49 @@ test(
     );
   },
 );
+
+test('Pi and CodeBuddy health checks report whether local SDK credentials are present', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'tm-health-sdk-'));
+  const piDir = join(root, 'pi');
+  const cbHome = join(root, 'cb-home');
+  await mkdir(piDir, { recursive: true });
+  await mkdir(cbHome, { recursive: true });
+  const saved = { ...process.env };
+  for (const key of Object.keys(process.env))
+    if (
+      /API_KEY|TOKEN|SECRET|CREDENTIALS|OPENAI|ANTHROPIC|GEMINI|XAI|MINIMAX|ZAI|GROQ|MISTRAL|OPENROUTER|COPILOT|DEEPSEEK|MOONSHOT|QWEN|VOLCENGINE|SILICONFLOW|FIREWORKS|TOGETHER|PERPLEXITY|COHERE|CEREBRAS|SAMBANOVA|BEDROCK|VERTEX|AZURE|CLOUDFLARE|CODEBUDDY|ACC_PRODUCT_CONFIG/i.test(
+        key,
+      )
+    )
+      delete process.env[key];
+  process.env.PI_CODING_AGENT_DIR = piDir;
+  process.env.HOME = cbHome;
+  process.env.USERPROFILE = cbHome;
+  process.env.CODEBUDDY_CONFIG_DIR = join(cbHome, '.codebuddy');
+  t.after(async () => {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  assert.deepEqual(await defaultHealthProbes.agent('pi'), {
+    state: 'down',
+    detail: 'Not logged in; run pi and /login',
+  });
+  await writeFile(
+    join(piDir, 'auth.json'),
+    JSON.stringify({ anthropic: { type: 'api_key', key: 'sk-ant-test' } }),
+  );
+  const piOk = await defaultHealthProbes.agent('pi');
+  assert.equal(piOk.state, 'ok');
+  assert.match(piOk.detail, /^Logged in; lists \d+ models$/);
+
+  assert.deepEqual(await defaultHealthProbes.agent('codebuddy'), {
+    state: 'down',
+    detail: 'Not logged in; run codebuddy and /login',
+  });
+  process.env.CODEBUDDY_API_KEY = 'cb-test-key-12345678';
+  const cbOk = await defaultHealthProbes.agent('codebuddy');
+  assert.equal(cbOk.state, 'ok');
+  assert.match(cbOk.detail, /^Logged in; lists \d+ models$/);
+});

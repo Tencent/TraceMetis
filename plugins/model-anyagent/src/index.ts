@@ -143,6 +143,20 @@ function failureReason(
       code: 'authentication-required',
       message: 'Antigravity is not signed in. Run agy once and sign in with your Google account.',
     };
+  if (client === 'pi' && error && /no usable pi model|no api key found/i.test(error))
+    return {
+      code: 'authentication-required',
+      message: 'Pi is not logged in. Run pi and /login, or configure a provider.',
+    };
+  if (
+    client === 'codebuddy' &&
+    error &&
+    /not logged in|not signed in|authentication required|please login/i.test(error)
+  )
+    return {
+      code: 'authentication-required',
+      message: 'CodeBuddy is not logged in. Run codebuddy and /login, or configure a provider.',
+    };
   // Claude's SDK marks authentication messages as assistant output, then reports only
   // "Claude returned an API error.". Match known markers without echoing that output.
   if (client === 'claude' && error === 'Claude returned an API error.') {
