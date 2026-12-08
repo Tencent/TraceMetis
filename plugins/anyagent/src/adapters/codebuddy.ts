@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import type * as CodeBuddySdk from '@tencent-ai/agent-sdk';
 import type { SessionOptions as Options } from '@tencent-ai/agent-sdk';
@@ -92,7 +93,17 @@ export class CodeBuddyAdapter implements AgentAdapter {
     } finally {
       silent.end();
       abortController.abort();
-      (session as unknown as { cleanup?: () => void }).cleanup?.();
+      const internal = session as unknown as {
+        cleanup?: () => void;
+        transport?: { process?: ChildProcess | null };
+      };
+      const child = internal.transport?.process;
+      const closed =
+        child && child.exitCode === null && child.signalCode === null
+          ? new Promise<void>((resolve) => child.once('close', () => resolve()))
+          : undefined;
+      internal.cleanup?.();
+      await closed;
     }
   }
   async run(

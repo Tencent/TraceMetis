@@ -80,7 +80,7 @@ test('Pi and CodeBuddy health checks report whether local SDK credentials are pr
   t.after(async () => {
     for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
     Object.assign(process.env, saved);
-    await rm(root, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   assert.deepEqual(await defaultHealthProbes.agent('pi'), {
