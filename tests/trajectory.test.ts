@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { appendFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import type { RunContext, SourceRef, TraceEvent, TraceSource } from '@tracemetis/core';
+import type { RunContext, SourceRef, TraceBatch, TraceEvent, TraceSource } from '@tracemetis/core';
 import { createActionIntentCheck, type Action, type ActionIntent } from '@tracemetis/core';
 import { claudeCodeSource, codexSource, groupActions } from '@tracemetis/trajectory';
 import claudePlugin from '@tracemetis/trajectory/claude-code';
@@ -373,6 +374,52 @@ test('cursors reject changed input, malformed complete records fail at their byt
     read(claudeCodeSource, source, undefined, { ...ctx, signal: AbortSignal.abort() }),
     { name: 'AbortError' },
   );
+});
+
+test('resuming after a whitespace-only fragment preserves event IDs and evidence', async (t) => {
+  for (const [name, newline, padding] of [
+    ['LF', '\n', ' \t'],
+    ['CRLF', '\r\n', ' \t'],
+    ['padding across read chunks', '\n', ' '.repeat(65536) + '\t'],
+  ] as const) {
+    await t.test(name, async (t) => {
+      const header = JSON.stringify({ type: 'session_meta', payload: { id: 's' } });
+      const prefix = header + newline + newline;
+      const { path, source } = await fixture(t, prefix);
+      const start = await read(codexSource, source);
+      await appendFile(path, padding);
+
+      let partial: TraceBatch | undefined;
+      for await (const batch of codexSource.read(source, ctx, start.cursor)) partial = batch;
+      assert.ok(partial?.complete && partial.cursor);
+      assert.deepEqual(partial.events, []);
+
+      const row = {
+        type: 'response_item',
+        payload: {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: '检查' }],
+        },
+      };
+      await appendFile(path, JSON.stringify(row) + newline);
+      const resumed = await read(codexSource, source, partial.cursor);
+      const full = await read(codexSource, source);
+
+      assert.deepEqual(resumed.events, full.events);
+      assert.equal(resumed.cursor, full.cursor);
+      assert.equal(partial.pendingRecord, true);
+      assert.equal(partial.cursor, start.cursor);
+
+      const legacyPrefix = prefix + padding;
+      const legacyCursor = JSON.stringify({
+        ...(JSON.parse(start.cursor) as Record<string, unknown>),
+        offset: Buffer.byteLength(legacyPrefix),
+        hash: createHash('sha256').update(legacyPrefix).digest('hex'),
+      });
+      assert.deepEqual(await read(codexSource, source, legacyCursor), resumed);
+    });
+  }
 });
 
 test('a complete final record without LF keeps its evidence range after a CRLF append', async (t) => {
