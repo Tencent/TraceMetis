@@ -144,7 +144,8 @@ export async function publishProjectFiles(options: {
       try {
         await rename(pending, committed);
       } catch (error) {
-        if (!hasCode(error, 'EEXIST') && !hasCode(error, 'ENOTEMPTY')) throw error;
+        if (!TAKEN.some((code) => hasCode(error, code))) throw error;
+        if (!(await stat(committed).catch(() => undefined))) throw error;
       }
       await syncDirectory(history);
     } finally {

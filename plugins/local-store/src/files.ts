@@ -1,5 +1,7 @@
 import { mkdir, open, readdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
+
+const UNSUPPORTED_DIRECTORY_SYNC = ['EPERM', 'EINVAL', 'EBADF', 'ENOTSUP', 'EOPNOTSUPP'];
 
 export function hasCode(error: unknown, code: string): boolean {
   return error instanceof Error && 'code' in error && error.code === code;
@@ -16,9 +18,18 @@ export async function writeFileAndSync(path: string, content: Uint8Array | strin
 }
 
 export async function syncDirectory(path: string): Promise<void> {
-  const directory = await open(path, 'r');
+  if (process.platform === 'win32') return;
+  let directory;
+  try {
+    directory = await open(path, 'r');
+  } catch (error) {
+    if (hasCode(error, 'EISDIR')) return;
+    throw error;
+  }
   try {
     await directory.sync();
+  } catch (error) {
+    if (!UNSUPPORTED_DIRECTORY_SYNC.some((code) => hasCode(error, code))) throw error;
   } finally {
     await directory.close();
   }
@@ -27,10 +38,14 @@ export async function syncDirectory(path: string): Promise<void> {
 export async function createDirectory(path: string): Promise<void> {
   const firstCreated = await mkdir(path, { recursive: true, mode: 0o700 });
   if (!firstCreated) return;
+  const stop = resolve(firstCreated);
   // Persist the new directory entries up to the first existing ancestor.
-  for (let current = path; ; current = dirname(current)) {
-    await syncDirectory(dirname(current));
-    if (current === firstCreated) return;
+  for (let current = resolve(path); ;) {
+    const parent = dirname(current);
+    if (parent === current) return;
+    await syncDirectory(parent);
+    if (current === stop) return;
+    current = parent;
   }
 }
 
