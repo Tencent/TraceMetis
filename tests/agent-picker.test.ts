@@ -8,8 +8,17 @@ import { emptyConfig, writeConfig, type UserConfig } from '../packages/cli/dist/
 import { configView } from '../packages/cli/dist/config-editor.js';
 import type { AgentChoices, HealthEntry, HealthState } from '../plugins/web/src/shared/protocol.js';
 
-const { createPickerState, loggedInAgentIds, prefilled, providerAgentIds, selectableAgentIds } =
-  await import('../plugins/web/src/app/pages/agent-picker.ts');
+const {
+  createPickerState,
+  loggedInAgentIds,
+  preferredRunnerFor,
+  prefilled,
+  providerAgentIds,
+  selectableAgentIds,
+} = await import('../plugins/web/src/app/pages/agent-picker.ts');
+const { overallStatus } = await import('../plugins/web/src/app/health-status.ts');
+const { installedAgentOptions, preferredLocalAgent } =
+  await import('../plugins/web/src/app/agent-table.ts');
 
 const AGENTS = [
   { id: 'claude', label: 'Claude' },
@@ -259,4 +268,55 @@ test('external providers remain usable without own-login agents and enforce prot
   blank.rows.agent.provider = 'gw';
   blank.rows.agent.model = 'claude-sonnet-4-5';
   assert.equal(blank.problem(), undefined);
+
+  // Preferred runner follows protocol fit among ready runtimes.
+  assert.equal(preferredRunnerFor(gwView, view, onlyCursorLoggedIn), 'claude');
+  assert.equal(preferredRunnerFor(oaView, view, onlyCursorLoggedIn), 'codex');
+  const noCodex = makeHealth({ codex: 'missing', codebuddy: 'down', pi: 'down' });
+  assert.equal(preferredRunnerFor(oaView, view, noCodex), 'codebuddy');
+});
+
+test('overallStatus requires either a ready direct agent or a reachable provider with a compatible runner', () => {
+  const providerOnlyWithoutRunners: HealthEntry[] = [
+    { kind: 'agent', id: 'claude', state: 'missing', runtime: 'missing' },
+    { kind: 'agent', id: 'codex', state: 'missing', runtime: 'missing' },
+    { kind: 'agent', id: 'pi', state: 'missing', runtime: 'missing' },
+    { kind: 'agent', id: 'codebuddy', state: 'missing', runtime: 'missing' },
+    { kind: 'agent', id: 'cursor', state: 'down', runtime: 'ready' },
+    { kind: 'provider', id: 'gw', state: 'ok' },
+  ];
+  assert.equal(overallStatus('open', providerOnlyWithoutRunners).light, 'warn');
+
+  const providerWithRunner: HealthEntry[] = [
+    { kind: 'agent', id: 'claude', state: 'missing', runtime: 'ready' },
+    { kind: 'provider', id: 'gw', state: 'ok' },
+  ];
+  assert.equal(overallStatus('open', providerWithRunner).light, 'ok');
+
+  const localConfigAgent: HealthEntry[] = [
+    { kind: 'agent', id: 'codex', state: 'ok', runtime: 'ready', authSource: 'local-config' },
+  ];
+  assert.equal(overallStatus('open', localConfigAgent).light, 'ok');
+});
+
+test('installedAgentOptions hides missing agents and preferredLocalAgent skips uninstalled defaults', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'tm-installed-opts-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const view = await configView(join(dir, 'config.json'));
+  const health = makeHealth({
+    claude: 'missing',
+    codex: 'ok',
+    pi: 'down',
+    cursor: 'down',
+    codebuddy: 'down',
+    antigravity: 'ok',
+  });
+  assert.deepEqual(
+    installedAgentOptions(view, health).map((a) => a.id),
+    ['codex', 'pi', 'cursor', 'codebuddy', 'antigravity'],
+  );
+  assert.equal(preferredLocalAgent(view, health), 'codex');
+
+  const claudeReady = makeHealth({ claude: 'ok', codex: 'ok' });
+  assert.equal(preferredLocalAgent(view, claudeReady), 'claude');
 });

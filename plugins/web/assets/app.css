@@ -1050,8 +1050,8 @@ button.health-state:hover {
 }
 
 .light.missing {
-  background: none;
-  box-shadow: inset 0 0 0 1.5px var(--muted);
+  background: var(--bad);
+  opacity: 1;
 }
 
 .light.checking,
@@ -1481,6 +1481,12 @@ button.health-state:hover {
 
 /* The analysis engines beside the sources: a quiet panel, one line per engine */
 
+.home-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .home-side {
   padding: 16px 16px 8px;
   border-radius: 12px;
@@ -1503,6 +1509,43 @@ button.health-state:hover {
 .home-side .home-lead {
   margin: 0 0 6px;
   font-size: 12px;
+}
+
+.home-side .home-subhead {
+  margin: 12px 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.setup-current {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 8px 0 4px;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--border-strong) 65%, transparent);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.setup-current-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.setup-current-main {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.setup-current-sub {
+  color: var(--muted);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
 }
 
 .home-side .engine-list {
@@ -1989,7 +2032,8 @@ button.tile:hover,
   color: color-mix(in srgb, var(--ok) 80%, var(--text));
 }
 
-.engine-status .health-state[data-state='down'] {
+.engine-status .health-state[data-state='down'],
+.engine-status .health-state[data-state='missing'] {
   color: var(--bad);
 }
 .engine-row .tile-actions {
@@ -6984,6 +7028,125 @@ body.static .page.page-analysis {
   grid-template-columns: 1fr 1fr 1.5fr 1fr;
   grid-template-rows: auto auto;
   column-gap: 12px;
+}
+
+.field-row.mode-local {
+  grid-template-columns: 1.1fr 1.6fr 1fr;
+}
+
+.default-picker-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.agent-config-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.default-settings-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.default-settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mode-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.model-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+}
+
+.model-input-wrap > .combo {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.model-refresh {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.model-refresh:hover:not(:disabled) {
+  border-color: var(--border);
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.model-refresh:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.model-refresh .icon {
+  width: 13px;
+  height: 13px;
+}
+
+.model-refresh.spinning .icon {
+  animation: spin 1s linear infinite;
+}
+
+.effort-wrap {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.effort-wrap > select {
+  width: 100%;
+}
+
+.effort-embedded {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .field-slot {

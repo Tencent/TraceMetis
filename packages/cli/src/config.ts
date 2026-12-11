@@ -24,7 +24,17 @@ export const AGENT_CLIENTS = [
  */
 export const STAGES = ['label', 'organize', 'name', 'present'] as const;
 export const PROTOCOLS = ['anthropic-compatible', 'openai-compatible', 'litellm'] as const;
-export const EFFORTS = ['low', 'medium', 'high'] as const;
+export const EFFORTS = [
+  'off',
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+] as const;
 export type AgentClientName = (typeof AGENT_CLIENTS)[number];
 export type Stage = (typeof STAGES)[number];
 export type Protocol = (typeof PROTOCOLS)[number];
@@ -356,7 +366,8 @@ function check(path: Path, value: unknown): asserts value is string {
       if (!CONFIG_NAME.test(value)) throw new Error('Invalid provider name');
       break;
     case 'effort':
-      if (!EFFORTS.some((e) => e === value)) throw new Error('effort must be low, medium or high');
+      if (!EFFORTS.some((e) => e === value))
+        throw new Error(`effort must be ${EFFORTS.join(', ')}`);
       break;
     case 'apiKeyEnv':
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value))

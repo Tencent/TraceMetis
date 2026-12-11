@@ -56,7 +56,8 @@ export interface TraceSource {
 }
 
 /** Reasoning effort. A hint: backends without an effort setting ignore it. */
-export type Effort = 'low' | 'medium' | 'high';
+export type Effort =
+  'off' | 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
 export interface ModelRequest {
   /** Omit to let the Agent use its user-configured model. */

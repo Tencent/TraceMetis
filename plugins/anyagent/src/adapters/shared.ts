@@ -11,6 +11,9 @@ export function modelChoices(
     name?: unknown;
     description?: unknown;
     isDefault?: unknown;
+    supportedEfforts?: unknown;
+    defaultEffort?: unknown;
+    effortEmbedded?: unknown;
   },
 ): ModelChoice[] {
   const seen = new Set<string>();
@@ -22,11 +25,31 @@ export function modelChoices(
     seen.add(id);
     const name = string(fields.name).trim();
     const description = string(fields.description).trim();
+    const defaultEffort = string(fields.defaultEffort).trim();
+    let supportedEfforts: string[] | undefined;
+    if (Array.isArray(fields.supportedEfforts)) {
+      const seenEfforts = new Set<string>();
+      supportedEfforts = [];
+      for (const item of fields.supportedEfforts) {
+        const raw =
+          typeof item === 'string'
+            ? item
+            : string(object(item).reasoningEffort ?? object(item).effort);
+        const level = raw.trim();
+        if (level && !seenEfforts.has(level)) {
+          seenEfforts.add(level);
+          supportedEfforts.push(level);
+        }
+      }
+    }
     choices.push({
       id,
       ...(name && name !== id ? { name } : {}),
       ...(description ? { description } : {}),
       ...(fields.isDefault === true ? { isDefault: true } : {}),
+      ...(supportedEfforts !== undefined ? { supportedEfforts } : {}),
+      ...(defaultEffort ? { defaultEffort } : {}),
+      ...(fields.effortEmbedded === true ? { effortEmbedded: true } : {}),
     });
   }
   return choices;

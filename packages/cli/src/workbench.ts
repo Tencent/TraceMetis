@@ -562,6 +562,7 @@ export class Workbench implements WebHost {
         this.setHealth(t, {
           state: 'checking',
           ...(previous?.detail ? { detail: previous.detail } : {}),
+          ...(previous?.defaultModel ? { defaultModel: previous.defaultModel } : {}),
         });
         const check = (async () => {
           const result = await (
@@ -583,6 +584,16 @@ export class Workbench implements WebHost {
           this.setHealth(t, {
             state: result.state,
             detail: result.detail,
+            ...('runtime' in result && result.runtime ? { runtime: result.runtime } : {}),
+            ...('authSource' in result && result.authSource
+              ? { authSource: result.authSource }
+              : {}),
+            ...('probeSource' in result && result.probeSource
+              ? { probeSource: result.probeSource }
+              : {}),
+            ...('defaultModel' in result && result.defaultModel
+              ? { defaultModel: result.defaultModel }
+              : {}),
             checkedAt: new Date().toISOString(),
             source: 'check',
             ...(install ? { install } : {}),

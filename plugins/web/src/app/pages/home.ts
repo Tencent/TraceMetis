@@ -3,6 +3,7 @@ import {
   AGENT_NAMES,
   scanBusy,
   type AgentFormat,
+  type AgentModelsResult,
   type ConfigOption,
   type ConfigView,
   type ConsentState,
@@ -13,6 +14,8 @@ import { api } from '../api.js';
 import type { AppContext, Page } from '../app.js';
 import { availabilityTest } from '../connectivity.js';
 import { h, modal, relative, replace, stamp, toast } from '../dom.js';
+import { BUILT_IN, resolveRow, rowOf } from '../agent-table.js';
+import { clientName } from '../agents.js';
 import { agentAction, healthButton, recheck, recheckAll } from '../health.js';
 import { localized, num, t, tp } from '../i18n.js';
 import { icon } from '../icons.js';
@@ -20,6 +23,7 @@ import { FORMAT_LOGOS, logo, type LogoName } from '../logos.js';
 import { offerTour, resetTours, startTour, stopTour, type TourStep } from '../tour.js';
 import { addSession } from './add-session.js';
 import { providerRows } from './providers.js';
+import { openSettings } from './settings.js';
 import { SOURCES, openSources } from './sources.js';
 import { scanHost } from './ssh.js';
 
@@ -342,6 +346,9 @@ export const homePage: Page = (container, ctx) => {
   /** Set by a scan started here, which then opens the sessions it found. */
   let scanning = false;
   let config: ConfigView | undefined;
+  let disposed = false;
+  const nativeDefaults = new Map<string, string | null>();
+  const probingDefaults = new Set<string>();
   const total = () => Object.values(ctx.state.sessionCounts).reduce((sum, n) => sum + (n ?? 0), 0);
   const added = () => ctx.navigate('#/sessions');
 
@@ -383,8 +390,11 @@ export const homePage: Page = (container, ctx) => {
   );
   const status = h('div', { class: 'hero-status', 'aria-live': 'polite' });
   const sourceGrid = h('div', { class: 'tiles' });
-  const engineList = h('div', { class: 'engine-list' });
-  const engineReady = h('p', { class: 'home-lead' });
+  const agentList = h('div', { class: 'engine-list' });
+  const agentSummary = h('p', { class: 'home-lead' });
+  const defaultCard = h('div', { class: 'setup-current' });
+  const providerSummary = h('p', { class: 'home-lead' });
+  const providerList = h('div', { class: 'engine-list' });
   const testButton = h(
     'button',
     {
@@ -410,8 +420,34 @@ export const homePage: Page = (container, ctx) => {
     icon('circle-help'),
     t('sessions.home.guide'),
   );
-  const setup = h(
-    'aside',
+  const agentsCard = h(
+    'section',
+    {
+      class: 'home-side',
+      title: t('sessions.home.agentsTitle'),
+    },
+    h(
+      'div',
+      { class: 'home-head' },
+      h('h3', null, t('sessions.home.agents')),
+      h('span', { class: 'grow' }),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'home-link',
+          title: t('sessions.home.recheckTitle'),
+          onclick: () => recheckAll(),
+        },
+        icon('refresh-cw'),
+        t('sessions.home.checkAgain'),
+      ),
+    ),
+    agentSummary,
+    agentList,
+  );
+  const setupCard = h(
+    'section',
     {
       class: 'home-side',
       title: t('sessions.home.setupTitle'),
@@ -426,17 +462,20 @@ export const homePage: Page = (container, ctx) => {
         {
           type: 'button',
           class: 'home-link',
-          title: t('sessions.home.recheckTitle'),
-          onclick: () => recheckAll(),
+          title: t('sessions.home.configureTitle'),
+          onclick: () => openSettings(ctx, 'settings-agents'),
         },
-        icon('refresh-cw'),
-        t('sessions.home.checkAgain'),
+        icon('settings'),
+        t('sessions.home.configure'),
       ),
     ),
-    engineReady,
-    engineList,
+    defaultCard,
+    h('h4', { class: 'home-subhead' }, t('sessions.home.providers')),
+    providerSummary,
+    providerList,
     testButton,
   );
+  const setup = h('aside', { class: 'home-rail' }, agentsCard, setupCard);
 
   const tourSteps = (): TourStep[] => [
     {
@@ -684,27 +723,100 @@ export const homePage: Page = (container, ctx) => {
       health
         .filter((e) => e.kind === 'agent')
         .map((e) => ({ id: e.id, label: e.id, description: '' }));
+    const agentEntries = agents.map((a) => ({
+      option: a,
+      entry: health.find((e) => e.kind === 'agent' && e.id === a.id),
+    }));
     replace(
-      engineList,
-      agents.map((a) =>
-        engineRow(
-          ctx,
-          a,
-          health.find((e) => e.kind === 'agent' && e.id === a.id),
-        ),
-      ),
+      agentList,
+      agentEntries.map(({ option, entry }) => engineRow(ctx, option, entry)),
+    );
+    const directReady = agentEntries.filter(({ entry }) => entry?.state === 'ok').length;
+    const unchecked = agentEntries.filter(({ entry }) => !entry).length;
+    const totalChecked = agents.length - unchecked;
+    agentSummary.textContent =
+      t('sessions.home.agentsReady', {
+        ready: num(directReady),
+        total: num(totalChecked),
+      }) + (unchecked ? t('sessions.home.unchecked', { n: num(unchecked) }) : '');
+
+    const resolvedDefault = resolveRow(rowOf(config?.agent), BUILT_IN);
+    const agentLabel = clientName(resolvedDefault.client);
+    const targetHeadline = resolvedDefault.provider
+      ? t('sessions.home.currentProvider', {
+          provider: resolvedDefault.provider,
+          agent: agentLabel,
+        })
+      : t('sessions.home.currentLocal', { agent: agentLabel });
+    const defaultAgentEntry = !resolvedDefault.provider
+      ? health.find((e) => e.kind === 'agent' && e.id === resolvedDefault.client)
+      : undefined;
+    const probedModel =
+      defaultAgentEntry?.defaultModel ?? nativeDefaults.get(resolvedDefault.client) ?? undefined;
+    if (
+      !resolvedDefault.provider &&
+      !resolvedDefault.model &&
+      !probedModel &&
+      defaultAgentEntry?.state === 'ok' &&
+      !nativeDefaults.has(resolvedDefault.client) &&
+      !probingDefaults.has(resolvedDefault.client)
+    ) {
+      const client = resolvedDefault.client;
+      probingDefaults.add(client);
+      void api
+        .post<AgentModelsResult>('/api/config/agent-models', { client })
+        .then(
+          (res) => {
+            nativeDefaults.set(
+              client,
+              res.defaultModel ?? res.models.find((m) => m.isDefault)?.id ?? null,
+            );
+          },
+          () => {
+            nativeDefaults.set(client, null);
+          },
+        )
+        .finally(() => {
+          probingDefaults.delete(client);
+          if (!disposed) renderEngines();
+        });
+    }
+    const modelText = resolvedDefault.model
+      ? resolvedDefault.model
+      : probedModel
+        ? t('shell.table.defaultModelNamed', { model: probedModel })
+        : t('shell.agents.defaultModel');
+    const targetDetails = [
+      modelText,
+      resolvedDefault.effort && t('shell.agents.effort', { effort: resolvedDefault.effort }),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    replace(
+      defaultCard,
+      h('span', { class: 'setup-current-label' }, t('sessions.home.currentDefault')),
+      h('span', { class: 'setup-current-main' }, targetHeadline),
+      h('span', { class: 'setup-current-sub mono' }, targetDetails),
+    );
+
+    const providers = config?.providers ?? [];
+    const providersReady = providers.filter(
+      (p) => health.find((e) => e.kind === 'provider' && e.id === p.name)?.state === 'ok',
+    ).length;
+    providerSummary.textContent = providers.length
+      ? t('sessions.home.providersReady', {
+          ready: num(providersReady),
+          total: num(providers.length),
+        })
+      : t('sessions.home.noProviders');
+    replace(
+      providerList,
       config &&
         providerRows(config, health, (next) => {
           config = next;
           renderEngines();
         }),
     );
-    const engines = agents.length + (config?.providers.length ?? 0);
-    const ready = engineList.querySelectorAll('.light.ok').length;
-    const unchecked = engineList.querySelectorAll('.engine-row.unchecked').length;
-    engineReady.textContent =
-      t('sessions.home.ready', { ready: num(ready), total: num(engines - unchecked) }) +
-      (unchecked ? t('sessions.home.unchecked', { n: num(unchecked) }) : '');
   }
 
   async function scan() {
@@ -757,6 +869,7 @@ export const homePage: Page = (container, ctx) => {
   void loadConfig();
   const guide = setTimeout(() => offerTour(ctx, 'home', tourSteps), 400);
   return () => {
+    disposed = true;
     off();
     clearInterval(timer);
     clearTimeout(guide);

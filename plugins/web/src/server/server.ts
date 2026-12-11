@@ -549,9 +549,15 @@ export async function startWebServer(
         );
       }
       case 'POST config/agent-models': {
-        const { client } = record(await body(req));
+        const { client, refresh } = record(await body(req));
         if (typeof client !== 'string' || !client) throw new HostError('client must name an agent');
-        return json(res, 200, await host.agentModels({ client }));
+        if (refresh !== undefined && typeof refresh !== 'boolean')
+          throw new HostError('refresh must be a boolean');
+        return json(
+          res,
+          200,
+          await host.agentModels({ client, ...(refresh !== undefined ? { refresh } : {}) }),
+        );
       }
       case 'POST agents/test': {
         const { agents, dryRun } = record((await body(req)) ?? {});

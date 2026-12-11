@@ -19,6 +19,7 @@ import {
   agentTable,
   discoveries,
   isEmpty,
+  preferredLocalAgent,
   resolveRow,
   rowOf,
   rowsOf,
@@ -627,18 +628,30 @@ export function openSettings(ctx: AppContext, section?: string) {
    * control loses focus would scroll the shorter page.
    */
   let agentsHolder = h('div');
+  const agentHealthSig = () =>
+    ctx.state.health
+      .filter((e) => e.kind === 'agent')
+      .map((e) => `${e.id}:${e.state}:${e.runtime ?? ''}`)
+      .join('|');
+  let lastAgentHealthSig = '';
   function renderAgents() {
     if (!draft || !view) return;
     const d = draft;
+    lastAgentHealthSig = agentHealthSig();
+    const defaultBase: AgentRow = {
+      ...BUILT_IN,
+      client: preferredLocalAgent(view, ctx.state.health),
+    };
     agents = agentTable({
       view,
       rows: d,
       providers: providerNames,
+      health: ctx.state.health,
       discoveries: found,
       fallback: (stage) =>
         stage
-          ? { base: resolveRow(d.agent, BUILT_IN), from: () => t('settings.default') }
-          : { base: BUILT_IN, from: () => undefined },
+          ? { base: resolveRow(d.agent, defaultBase), from: () => t('settings.default') }
+          : { base: defaultBase, from: () => undefined },
       changed: (rebuild) => {
         if (rebuild) renderAgents();
         update();
@@ -1134,7 +1147,11 @@ export function openSettings(ctx: AppContext, section?: string) {
   window.addEventListener('beforeunload', beforeUnload);
   const off = ctx.on((event) => {
     if (event.type === 'config') void refresh();
-    if (event.type === 'health') renderProviders();
+    if (event.type === 'health') {
+      renderProviders();
+      if (agentHealthSig() !== lastAgentHealthSig && !agentsHolder.contains(document.activeElement))
+        renderAgents();
+    }
     if (event.type === 'state') update();
   });
   const dialog = modal(

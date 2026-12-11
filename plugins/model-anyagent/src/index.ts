@@ -30,6 +30,31 @@ export type AgentClient = 'claude' | 'codex' | 'pi' | 'cursor' | 'codebuddy' | '
 export type { ModelChoice };
 export type Services = Record<string, LlmServiceConfig>;
 
+/** Reasoning effort levels accepted by each client backend. */
+export const CLIENT_EFFORTS: Readonly<Record<AgentClient, readonly Effort[]>> = {
+  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
+  codex: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  cursor: [],
+  codebuddy: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  antigravity: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+};
+
+/** Maps a requested effort to one accepted by `client`, or undefined when unsupported. */
+export function effortForClient(
+  client: AgentClient,
+  effort: Effort | undefined,
+): Effort | undefined {
+  if (!effort) return undefined;
+  const allowed = CLIENT_EFFORTS[client];
+  if (!allowed.length) return undefined;
+  if (allowed.includes(effort)) return effort;
+  if (client === 'pi' && effort === 'none') return 'off';
+  if (client === 'codex' && effort === 'off') return 'none';
+  if (client === 'antigravity' && effort === 'off') return 'none';
+  return undefined;
+}
+
 /** The SDK validates URLs, service names and compatible protocols before opening a session. */
 export function parseServices(json: string): Services {
   const services = JSON.parse(json) as Services;
@@ -242,7 +267,7 @@ export class AnyAgentModelProvider implements ModelProvider {
   private labeler?: Session;
   private busy = false;
   private readonly conversations = new Set<ModelConversation>();
-  /** Effort of the call in progress; the Claude and CodeBuddy backends apply it. */
+  /** Effort of the call in progress; Claude, Codex, Pi and CodeBuddy backends apply it. */
   private effort: Effort | undefined;
 
   private resumeId: string | undefined;
@@ -266,16 +291,20 @@ export class AnyAgentModelProvider implements ModelProvider {
     const root = this.directory();
     const workspaces = join(root, 'workspaces');
     await mkdir(workspaces, { recursive: true, mode: 0o700 });
-    const effort = () => this.effort;
+    const effort = () => effortForClient(client, this.effort);
+    const antigravityEffort =
+      client === 'antigravity' && (!model || !/-(none|low|medium|high|xhigh|max)$/i.test(model))
+        ? effortForClient('antigravity', this.options.effort)
+        : undefined;
     const adapters = {
       claude: () => claudeAdapter(!service, undefined, effort),
-      codex: () => new CodexAdapter(),
-      pi: () => new PiAdapter(),
+      codex: () => new CodexAdapter({ effort }),
+      pi: () => new PiAdapter({ thinkingLevel: effort }),
       cursor: () => new CursorAdapter(),
       codebuddy: () => codebuddyAdapter(undefined, effort),
       // Antigravity model names carry their effort; only an effort set for the stage is passed.
       antigravity: () =>
-        new AntigravityAdapter(this.options.effort ? { effort: this.options.effort } : {}),
+        new AntigravityAdapter(antigravityEffort ? { effort: antigravityEffort } : {}),
     };
     const runtime = new AnyAgent({
       adapters: [typeof adapter === 'function' ? adapter(effort) : (adapter ?? adapters[client]())],

@@ -125,7 +125,12 @@ export class CodexAdapter implements AgentAdapter {
     customModelEndpoint: true,
   };
   constructor(
-    private processOptions: { command?: string; args?: string[]; env?: NodeJS.ProcessEnv } = {},
+    private processOptions: {
+      command?: string;
+      args?: string[];
+      env?: NodeJS.ProcessEnv;
+      effort?: () => string | undefined;
+    } = {},
   ) {}
   validate(_agent: AgentDefinition, options: SessionOptions): void {
     checkOptions(options.options ?? {}, ['effort']);
@@ -194,6 +199,9 @@ export class CodexAdapter implements AgentAdapter {
           name: m.displayName,
           description: m.description,
           isDefault: m.isDefault,
+          supportedEfforts:
+            m.supportedReasoningEfforts ?? m.supported_reasoning_levels ?? m.supportedEfforts,
+          defaultEffort: m.defaultReasoningEffort ?? m.default_reasoning_level ?? m.defaultEffort,
         }),
       );
     } finally {
@@ -385,13 +393,14 @@ export class CodexAdapter implements AgentAdapter {
               : '.'),
         );
       context.setState({ threadId });
+      const turnEffort = string(context.options.effort) || this.processOptions.effort?.() || '';
       const startedTurn = object(
         await abortable(
           rpc.request('turn/start', {
             threadId,
             environments: [],
             input: [{ type: 'text', text: context.prompt }],
-            ...(context.options.effort ? { effort: context.options.effort } : {}),
+            ...(turnEffort ? { effort: turnEffort } : {}),
           }),
           context.signal,
         ),

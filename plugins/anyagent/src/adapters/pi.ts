@@ -32,7 +32,13 @@ export class PiAdapter implements AgentAdapter {
     textStreaming: true,
     customModelEndpoint: true,
   };
-  constructor(private options: { agentDir?: string; load?: () => Promise<unknown> } = {}) {}
+  constructor(
+    private options: {
+      agentDir?: string;
+      load?: () => Promise<unknown>;
+      thinkingLevel?: () => string | undefined;
+    } = {},
+  ) {}
   validate(_agent: AgentDefinition, options: SessionOptions): void {
     checkOptions(options.options ?? {}, ['thinkingLevel', 'contextWindow', 'maxTokens']);
     const thinking = options.options?.thinkingLevel;
@@ -79,6 +85,13 @@ export class PiAdapter implements AgentAdapter {
     return modelChoices(await runtime.getAvailable(undefined, { signal }), (m) => ({
       id: `${string(m.provider)}/${string(m.id)}`,
       name: m.name,
+      ...(typeof m.reasoning === 'boolean'
+        ? {
+            supportedEfforts: m.reasoning
+              ? ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+              : [],
+          }
+        : {}),
     }));
   }
   async run(context: AdapterContext): Promise<{ output: string; usage?: Usage | undefined }> {
@@ -111,6 +124,8 @@ export class PiAdapter implements AgentAdapter {
     );
     const previous = object(context.state.model);
     let model: ReturnType<PiModelRuntime['getModel']>;
+    const thinkingLevel =
+      string(context.options.thinkingLevel) || this.options.thinkingLevel?.() || '';
     if (context.llm) {
       modelRuntime.registerProvider('anyagent_external', {
         name: 'AnyAgent external LLM',
@@ -123,7 +138,7 @@ export class PiAdapter implements AgentAdapter {
           {
             id: context.llm.model,
             name: context.llm.model,
-            reasoning: !!context.options.thinkingLevel && context.options.thinkingLevel !== 'off',
+            reasoning: !!thinkingLevel && thinkingLevel !== 'off',
             input: ['text'],
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
             // Pi caps each request at min(maxTokens, contextWindow - prompt - 4096).
@@ -194,7 +209,7 @@ export class PiAdapter implements AgentAdapter {
       agentDir,
       modelRuntime,
       ...(model ? { model } : {}),
-      thinkingLevel: (context.options.thinkingLevel ?? 'off') as NonNullable<
+      thinkingLevel: (thinkingLevel || 'off') as NonNullable<
         CreateAgentSessionOptions['thinkingLevel']
       >,
       sessionManager: manager,

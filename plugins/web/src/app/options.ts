@@ -30,9 +30,18 @@ const KEYS: Readonly<
     },
   },
   efforts: {
+    off: { label: 'shell.option.effort.off', description: 'shell.option.effort.offHelp' },
+    none: { label: 'shell.option.effort.none', description: 'shell.option.effort.noneHelp' },
+    minimal: {
+      label: 'shell.option.effort.minimal',
+      description: 'shell.option.effort.minimalHelp',
+    },
     low: { label: 'shell.option.effort.low', description: 'shell.option.effort.lowHelp' },
     medium: { label: 'shell.option.effort.medium', description: 'shell.option.effort.mediumHelp' },
     high: { label: 'shell.option.effort.high', description: 'shell.option.effort.highHelp' },
+    xhigh: { label: 'shell.option.effort.xhigh', description: 'shell.option.effort.xhighHelp' },
+    max: { label: 'shell.option.effort.max', description: 'shell.option.effort.maxHelp' },
+    ultra: { label: 'shell.option.effort.ultra', description: 'shell.option.effort.ultraHelp' },
   },
   stages: {
     label: { label: 'shell.stage.label', description: 'shell.option.stage.labelHelp' },

@@ -3,7 +3,16 @@ import { chmod, mkdir, mkdtemp, readFile, readlink, rm, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { defaultHealthProbes } from '../packages/cli/dist/health.js';
+import {
+  clearAgentModelCache,
+  defaultHealthProbes,
+  listOwnModels,
+} from '../packages/cli/dist/health.js';
+import {
+  parseClaudeLocalConfig,
+  parseCliHelpEfforts,
+  parseCodexLocalConfig,
+} from '../packages/cli/dist/harness-probe.js';
 
 test(
   'installing an npm agent whose global folder is off PATH links it next to npm, once',
@@ -37,7 +46,12 @@ test(
     });
 
     const before = await defaultHealthProbes.agent('codex');
-    assert.deepEqual(before, { state: 'missing', detail: 'The codex command is not installed' });
+    assert.deepEqual(before, {
+      state: 'missing',
+      runtime: 'missing',
+      authSource: 'none',
+      detail: 'The codex command is not installed',
+    });
 
     const signal = new AbortController().signal;
     await defaultHealthProbes.install!('codex', signal);
@@ -47,6 +61,8 @@ test(
     await rm(join(npmDir, 'codex'));
     assert.deepEqual(await defaultHealthProbes.agent('codex'), {
       state: 'missing',
+      runtime: 'missing',
+      authSource: 'none',
       detail: `The codex command is installed in ${join(prefix, 'bin')}, which is not on PATH`,
     });
     await defaultHealthProbes.install!('codex', signal);
@@ -85,6 +101,9 @@ test('Pi and CodeBuddy health checks report whether local SDK credentials are pr
 
   assert.deepEqual(await defaultHealthProbes.agent('pi'), {
     state: 'down',
+    runtime: 'ready',
+    authSource: 'none',
+    probeSource: 'pi SDK',
     detail: 'Not logged in; run pi and /login',
   });
   await writeFile(
@@ -97,10 +116,148 @@ test('Pi and CodeBuddy health checks report whether local SDK credentials are pr
 
   assert.deepEqual(await defaultHealthProbes.agent('codebuddy'), {
     state: 'down',
+    runtime: 'ready',
+    authSource: 'none',
+    probeSource: 'codebuddy SDK',
     detail: 'Not logged in; run codebuddy and /login',
   });
   process.env.CODEBUDDY_API_KEY = 'cb-test-key-12345678';
   const cbOk = await defaultHealthProbes.agent('codebuddy');
   assert.equal(cbOk.state, 'ok');
   assert.match(cbOk.detail, /^Logged in; lists \d+ models$/);
+});
+
+test('Codex local config probe detects custom providers, catalog models and efforts without official login', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'tm-health-codex-'));
+  const binDir = join(root, 'bin');
+  const codexHome = join(root, 'codex-home');
+  await mkdir(binDir, { recursive: true });
+  await mkdir(codexHome, { recursive: true });
+  await writeFile(
+    join(binDir, 'codex'),
+    ['#!/bin/sh', 'echo "Not logged in"', 'exit 1'].join('\n'),
+  );
+  await chmod(join(binDir, 'codex'), 0o755);
+  const catalogPath = join(codexHome, 'catalog.json');
+  await writeFile(
+    catalogPath,
+    JSON.stringify({
+      models: [
+        {
+          slug: 'gpt-5.4',
+          display_name: 'GPT-5.4',
+          default_reasoning_level: 'high',
+          supported_reasoning_levels: ['low', 'medium', 'high', 'xhigh'],
+        },
+      ],
+    }),
+  );
+  await writeFile(
+    join(codexHome, 'config.toml'),
+    [
+      'model = "gpt-5.4"',
+      'model_reasoning_effort = "xhigh"',
+      'model_provider = "team"',
+      `model_catalog_json = "${catalogPath}"`,
+      '',
+      '[model_providers.team]',
+      'name = "Team Gateway"',
+      'base_url = "https://gateway.example/v1"',
+      'env_key = "TEAM_CODEX_KEY"',
+      'requires_openai_auth = false',
+    ].join('\n'),
+  );
+
+  const saved = { ...process.env };
+  process.env.PATH = [binDir, '/usr/bin', '/bin'].join(':');
+  process.env.CODEX_HOME = codexHome;
+  delete process.env.TEAM_CODEX_KEY;
+  delete process.env.OPENAI_API_KEY;
+  clearAgentModelCache('codex');
+  t.after(async () => {
+    clearAgentModelCache('codex');
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const missingKey = await defaultHealthProbes.agent('codex');
+  assert.equal(missingKey.state, 'down');
+  assert.equal(missingKey.runtime, 'ready');
+  assert.match(missingKey.detail, /TEAM_CODEX_KEY/);
+
+  process.env.TEAM_CODEX_KEY = 'sk-team-secret';
+  const ready = await defaultHealthProbes.agent('codex');
+  assert.equal(ready.state, 'ok');
+  assert.equal(ready.runtime, 'ready');
+  assert.equal(ready.authSource, 'local-config');
+  assert.equal(ready.probeSource, '~/.codex/config.toml');
+  assert.equal(ready.defaultModel, 'gpt-5.4');
+
+  const listed = await listOwnModels('codex', AbortSignal.timeout(5_000), { refresh: true });
+  assert.ok(!Array.isArray(listed));
+  assert.equal(listed.defaultModel, 'gpt-5.4');
+  assert.equal(listed.models[0]?.id, 'gpt-5.4');
+  assert.deepEqual(listed.models[0]?.supportedEfforts, ['low', 'medium', 'high', 'xhigh']);
+  assert.equal(listed.models[0]?.defaultEffort, 'high');
+});
+
+test('Claude local config probe recognizes settings.json custom endpoints and bundled SDK readiness', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'tm-health-claude-'));
+  const binDir = join(root, 'empty-bin');
+  const claudeDir = join(root, 'claude-home');
+  await mkdir(binDir, { recursive: true });
+  await mkdir(claudeDir, { recursive: true });
+  const saved = { ...process.env };
+  for (const key of Object.keys(process.env))
+    if (/^ANTHROPIC_|^CLAUDE_CODE_/i.test(key)) delete process.env[key];
+  process.env.PATH = [binDir, '/usr/bin', '/bin'].join(':');
+  process.env.CLAUDE_CONFIG_DIR = claudeDir;
+  t.after(async () => {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    await rm(root, { recursive: true, force: true });
+  });
+
+  // Without claude CLI or credentials, Claude reports missing locally while its bundled SDK stays ready for providers.
+  const sdkOnly = await defaultHealthProbes.agent('claude');
+  assert.equal(sdkOnly.state, 'missing');
+  assert.equal(sdkOnly.runtime, 'ready');
+
+  // With ~/.claude/settings.json configured, Claude reports local-config ready even without CLI.
+  await writeFile(
+    join(claudeDir, 'settings.json'),
+    JSON.stringify({
+      model: 'claude-sonnet-4-6',
+      effortLevel: 'high',
+      env: {
+        ANTHROPIC_BASE_URL: 'https://gateway.example',
+        ANTHROPIC_AUTH_TOKEN: 'tok-local',
+      },
+    }),
+  );
+  const localReady = await defaultHealthProbes.agent('claude');
+  assert.equal(localReady.state, 'ok');
+  assert.equal(localReady.runtime, 'ready');
+  assert.equal(localReady.authSource, 'local-config');
+  assert.equal(localReady.defaultModel, 'claude-sonnet-4-6');
+
+  const parsedClaude = parseClaudeLocalConfig(
+    JSON.stringify({ model: 'opus', availableModels: ['sonnet'] }),
+    '--effort <level> (low, medium, high, max)',
+    {},
+  );
+  assert.deepEqual(parsedClaude.defaultEfforts, ['low', 'medium', 'high', 'max']);
+  assert.equal(parsedClaude.defaultModel, 'opus');
+
+  assert.deepEqual(parseCliHelpEfforts('--effort (none|low|xhigh)', ['low']), [
+    'none',
+    'low',
+    'xhigh',
+  ]);
+  const parsedCodex = parseCodexLocalConfig(
+    'model = "o3"\n[desktop]\nenabled-reasoning-efforts = ["low", "max"]',
+    null,
+  );
+  assert.deepEqual(parsedCodex.defaultEfforts, ['low', 'max']);
 });

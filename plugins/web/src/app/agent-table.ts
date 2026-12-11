@@ -1,21 +1,41 @@
 import type {
+  AgentModel,
   AgentModelsResult,
   AgentSetting,
   AnalysisStage,
   ConfigOption,
   ConfigView,
   DiscoverModelsResult,
+  HealthEntry,
   ProviderInput,
   ProviderView,
 } from '../shared/protocol.js';
 import { api } from './api.js';
 import { combo, type ComboAction, type ComboOption } from './combo.js';
 import { h, replace, type Child } from './dom.js';
+import { icon } from './icons.js';
 import { helpTip } from './tooltip.js';
 import { num, t } from './i18n.js';
 import { localOptions } from './options.js';
 
 export const STAGES: readonly AnalysisStage[] = ['label', 'organize', 'name', 'present'];
+
+/** Default reasoning effort levels accepted by each client when discovery does not specify narrower ones. */
+export const CLIENT_DEFAULT_EFFORTS: Readonly<Record<string, readonly string[]>> = {
+  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
+  codex: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  cursor: [],
+  codebuddy: ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+  antigravity: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+};
+
+/** Preferred compatible runner order per provider protocol. */
+export const PROVIDER_RUNNERS: Readonly<Record<string, readonly string[]>> = {
+  'anthropic-compatible': ['claude', 'pi'],
+  'openai-compatible': ['codex', 'codebuddy', 'pi'],
+  litellm: ['claude', 'codex', 'codebuddy', 'pi'],
+};
 
 /** One row as typed; empty fields fall back to the row's defaults. */
 export interface AgentRow {
@@ -133,6 +153,10 @@ export function savedProviderInput(p: ProviderView): ProviderInput {
 export interface Discovery {
   busy: boolean;
   found?: readonly ComboOption[];
+  models?: readonly AgentModel[];
+  defaultModel?: string;
+  defaultEfforts?: readonly string[];
+  source?: string;
   message?: string;
   failed?: boolean;
 }
@@ -150,20 +174,36 @@ export function discoveries(input: (provider: string) => ProviderInput | undefin
   async function ask(
     key: string,
     asking: string,
-    request: () => Promise<readonly ComboOption[]>,
+    request: () => Promise<{
+      readonly found: readonly ComboOption[];
+      readonly models?: readonly AgentModel[];
+      readonly defaultModel?: string;
+      readonly defaultEfforts?: readonly string[];
+      readonly source?: string;
+    }>,
     done: () => void,
   ) {
-    known.set(key, { busy: true, message: asking });
+    const prev = known.get(key);
+    known.set(key, { ...(prev ?? {}), busy: true, failed: false, message: asking });
     done();
     try {
-      const found = await request();
+      const res = await request();
       known.set(key, {
         busy: false,
-        found,
-        message: t('shell.table.modelsFound', { n: num(found.length) }),
+        found: res.found,
+        ...(res.models ? { models: res.models } : {}),
+        ...(res.defaultModel ? { defaultModel: res.defaultModel } : {}),
+        ...(res.defaultEfforts ? { defaultEfforts: res.defaultEfforts } : {}),
+        ...(res.source ? { source: res.source } : {}),
+        message: t('shell.table.modelsFound', { n: num(res.found.length) }),
       });
     } catch (e) {
-      known.set(key, { busy: false, failed: true, message: (e as Error).message });
+      known.set(key, {
+        ...(prev ?? {}),
+        busy: false,
+        failed: true,
+        message: (e as Error).message,
+      });
     }
     done();
   }
@@ -177,25 +217,38 @@ export function discoveries(input: (provider: string) => ProviderInput | undefin
       await ask(
         provider,
         t('shell.table.askingProvider'),
-        async () =>
-          (await api.post<DiscoverModelsResult>('/api/config/models', { provider: form })).models,
+        async () => {
+          const found = (
+            await api.post<DiscoverModelsResult>('/api/config/models', { provider: form })
+          ).models;
+          return { found, source: provider };
+        },
         done,
       );
     },
     /** Asks the agent itself, so it can take a few seconds. */
-    async runLogin(client: string, label: string, done: () => void) {
+    async runLogin(client: string, label: string, done: () => void, refresh = false) {
       await ask(
         loginKey(client),
         t('shell.table.askingAgent', { agent: label }),
-        async () =>
-          (await api.post<AgentModelsResult>('/api/config/agent-models', { client })).models.map(
-            (m) => {
+        async () => {
+          const res = await api.post<AgentModelsResult>('/api/config/agent-models', {
+            client,
+            ...(refresh ? { refresh: true } : {}),
+          });
+          return {
+            found: res.models.map((m) => {
               const note = [m.name, m.isDefault && t('shell.table.default')]
                 .filter(Boolean)
                 .join(' · ');
               return note ? { value: m.id, note } : m.id;
-            },
-          ),
+            }),
+            models: res.models,
+            ...(res.defaultModel ? { defaultModel: res.defaultModel } : {}),
+            ...(res.defaultEfforts ? { defaultEfforts: res.defaultEfforts } : {}),
+            ...(res.source ? { source: res.source } : {}),
+          };
+        },
         done,
       );
     },
@@ -216,6 +269,7 @@ export interface AgentTableOptions {
   readonly view: ConfigView;
   readonly rows: AgentRows;
   readonly providers: () => readonly string[];
+  readonly health?: readonly HealthEntry[];
   readonly discoveries: Discoveries;
   readonly fallback: (stage: AnalysisStage | undefined) => Fallback;
   /** `rebuild` asks for a new table, after a change that alters its controls. */
@@ -232,6 +286,109 @@ export interface AgentTableOptions {
 const optionLabel = (options: readonly ConfigOption[], id: string) =>
   options.find((o) => o.id === id)?.label ?? id;
 
+const LOGGED_OUT_STATES: ReadonlySet<HealthEntry['state']> = new Set([
+  'down',
+  'missing',
+  'installing',
+  'signing-in',
+]);
+
+const MISSING_STATES: ReadonlySet<HealthEntry['state']> = new Set(['missing', 'installing']);
+
+/** Agents installed on this computer (excludes missing/installing runtimes). */
+export function installedAgentOptions(
+  view: ConfigView,
+  health: readonly HealthEntry[] | undefined,
+): readonly ConfigOption[] {
+  const entries = (health ?? []).filter((e) => e.kind === 'agent');
+  if (!entries.length) return view.options.agents;
+  const states = new Map(entries.map((e) => [e.id, e.state]));
+  return view.options.agents.filter((a) => {
+    const state = states.get(a.id);
+    return !state || !MISSING_STATES.has(state);
+  });
+}
+
+/** Best default local agent when no client is explicitly saved in settings. */
+export function preferredLocalAgent(
+  view: ConfigView,
+  health: readonly HealthEntry[] | undefined,
+): string {
+  const entries = new Map((health ?? []).filter((e) => e.kind === 'agent').map((e) => [e.id, e]));
+  if (!entries.size) return BUILT_IN.client;
+  const builtInState = entries.get(BUILT_IN.client)?.state;
+  if (!builtInState || builtInState === 'ok') return BUILT_IN.client;
+  const firstOk = view.options.agents.find((a) => entries.get(a.id)?.state === 'ok');
+  if (firstOk) return firstOk.id;
+  if (!MISSING_STATES.has(builtInState)) return BUILT_IN.client;
+  return installedAgentOptions(view, health)[0]?.id ?? BUILT_IN.client;
+}
+
+function compatibleRunnerOptions(
+  providerName: string,
+  view: ConfigView,
+  health: readonly HealthEntry[] | undefined,
+): readonly ConfigOption[] {
+  const p = view.providers.find((item) => item.name === providerName);
+  if (!p) return view.options.agents;
+  const order = PROVIDER_RUNNERS[p.protocol || 'openai-compatible'] ?? [];
+  const entries = new Map((health ?? []).filter((e) => e.kind === 'agent').map((e) => [e.id, e]));
+  const available = view.options.agents.filter((a) => {
+    if (!order.includes(a.id)) return false;
+    const entry = entries.get(a.id);
+    if (!entry) return true;
+    if (entry.runtime === 'ready') return true;
+    if (entry.runtime === 'missing' || entry.runtime === 'installing') return false;
+    if (a.id === 'claude') return entry.state !== 'installing';
+    return entry.state !== 'missing' && entry.state !== 'installing';
+  });
+  return [...available].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+}
+
+function localAgentOptions(
+  view: ConfigView,
+  health: readonly HealthEntry[] | undefined,
+): readonly ConfigOption[] {
+  const entries = (health ?? []).filter((e) => e.kind === 'agent');
+  if (!entries.length) return view.options.agents;
+  const states = new Map(entries.map((e) => [e.id, e.state]));
+  return view.options.agents.filter((a) => {
+    const state = states.get(a.id);
+    return !state || !LOGGED_OUT_STATES.has(state);
+  });
+}
+
+function resolveEffortSpec(
+  client: string,
+  modelName: string,
+  discovered: Discovery | undefined,
+  providerMode: boolean,
+):
+  | { readonly kind: 'embedded' }
+  | { readonly kind: 'unsupported' }
+  | {
+      readonly kind: 'select';
+      readonly efforts: readonly string[];
+      readonly defaultEffort?: string;
+    } {
+  const entry = !providerMode
+    ? discovered?.models?.find((m) => m.id === modelName.trim())
+    : undefined;
+  if (entry?.effortEmbedded) return { kind: 'embedded' };
+  const efforts =
+    !providerMode && entry?.supportedEfforts !== undefined
+      ? entry.supportedEfforts
+      : !providerMode && discovered?.defaultEfforts !== undefined
+        ? discovered.defaultEfforts
+        : (CLIENT_DEFAULT_EFFORTS[client] ?? []);
+  if (!efforts.length) return { kind: 'unsupported' };
+  return {
+    kind: 'select',
+    efforts,
+    ...(!providerMode && entry?.defaultEffort ? { defaultEffort: entry.defaultEffort } : {}),
+  };
+}
+
 /**
  * Agent, provider, model and effort for the default and each stage. Typing only refreshes
  * labels; `refresh` does the same after outside changes.
@@ -241,7 +398,7 @@ export function agentTable(o: AgentTableOptions) {
   const dialog = o.layout === 'dialog';
   const refreshers: (() => void)[] = [];
   const agentLabel = (id: string) => optionLabel(view.options.agents, id);
-  const effortLabel = (id: string) => optionLabel(view.options.efforts, id).toLowerCase();
+  const effortLabel = (id: string) => optionLabel(view.options.efforts, id);
   const everyRow: readonly (readonly [AnalysisStage | undefined, AgentRow])[] = [
     [undefined, o.rows.agent],
     ...STAGES.map((s) => [s, o.rows.stages[s]] as const),
@@ -249,20 +406,23 @@ export function agentTable(o: AgentTableOptions) {
   /** The agent each row runs on, the default row first. */
   const agents = () => everyRow.map(([stage, row]) => row.client || o.fallback(stage).base.client);
   /** Asks a provider, or an agent's own login, for its models unless they are known. */
-  const discover = (provider: string, agent: string) => {
+  const discover = (provider: string, agent: string, force = false) => {
     if (!provider && !agent) return;
     const known = o.discoveries.get(provider || loginKey(agent));
-    if (known?.busy || known?.found) return;
+    if (known?.busy || (!force && (known?.found || known?.failed))) return;
     const done = () => o.changed(false);
     void (provider
       ? o.discoveries.run(provider, done)
-      : o.discoveries.runLogin(agent, agentLabel(agent), done));
+      : o.discoveries.runLogin(agent, agentLabel(agent), done, force));
   };
 
   function row(stage: AnalysisStage | undefined): HTMLElement {
     const r = stage ? o.rows.stages[stage] : o.rows.agent;
     const where = stage ? (view.options.stages.find((s) => s.id === stage)?.label ?? stage) : '';
     const scope = stage ? t('shell.table.forStage', { stage: where }) : t('shell.table.forEvery');
+    const isDefault = !stage;
+    const resolvedInitial = resolveRow(r, o.fallback(stage).base);
+    const defaultMode: 'local' | 'provider' = resolvedInitial.provider ? 'provider' : 'local';
     // The dialog shows a value that is not chosen here in grey and names its source in the title.
     const sources: Partial<Record<Field, string>> = {};
     const labelled = (field: Field, shown: string, own: string) => {
@@ -286,8 +446,64 @@ export function agentTable(o: AgentTableOptions) {
       );
     };
 
+    /** The agent that serves the row, whose own login is used when no provider is chosen. */
+    const agentOf = () => r.client || o.fallback(stage).base.client;
+    const providerOf = () => resolveRow(r, o.fallback(stage).base).provider;
+    const discovered = () => {
+      const effectiveProvider = providerOf();
+      if (effectiveProvider) return o.discoveries.get(effectiveProvider);
+      const agent = agentOf();
+      return agent ? o.discoveries.get(loginKey(agent)) : undefined;
+    };
+
+    const syncEffortForModel = () => {
+      const activeProvider = providerOf();
+      const spec = resolveEffortSpec(
+        agentOf(),
+        r.model || o.fallback(stage).base.model,
+        discovered(),
+        !!activeProvider,
+      );
+      if (spec.kind === 'embedded' || spec.kind === 'unsupported') {
+        if (r.effort) r.effort = '';
+      } else if (r.effort && !spec.efforts.includes(r.effort)) {
+        r.effort = '';
+      }
+    };
+
+    const clientOptions = isDefault
+      ? defaultMode === 'provider'
+        ? compatibleRunnerOptions(resolvedInitial.provider, view, o.health)
+        : dialog
+          ? localAgentOptions(view, o.health)
+          : installedAgentOptions(view, o.health)
+      : resolvedInitial.provider
+        ? compatibleRunnerOptions(resolvedInitial.provider, view, o.health)
+        : dialog
+          ? view.options.agents
+          : installedAgentOptions(view, o.health);
+    const listedClients =
+      r.client && !clientOptions.some((a) => a.id === r.client)
+        ? [
+            ...clientOptions,
+            view.options.agents.find((a) => a.id === r.client) ?? {
+              id: r.client,
+              label: r.client,
+            },
+          ]
+        : clientOptions;
+    const hasClientFallback = !!o.fallback(stage).from('client') || !listedClients.length;
+    const ensureImplicitClient = () => {
+      if (!hasClientFallback && !r.client && client.value && client.value !== BUILT_IN.client) {
+        r.client = client.value;
+      }
+    };
+
     const client = h('select', {
-      'aria-label': t('shell.table.agentFor', { scope }),
+      'aria-label': t(
+        isDefault && defaultMode === 'provider' ? 'shell.table.runnerFor' : 'shell.table.agentFor',
+        { scope },
+      ),
       onchange: () => {
         const before = agents();
         r.client = client.value;
@@ -297,6 +513,7 @@ export function agentTable(o: AgentTableOptions) {
           const row = everyRow[i]![1];
           if (agent !== before[i] && !row.provider) row.model = '';
         });
+        syncEffortForModel();
         o.changed(true);
         const now = resolveRow(r, o.fallback(stage).base);
         if (!now.provider) discover('', now.client);
@@ -304,10 +521,17 @@ export function agentTable(o: AgentTableOptions) {
     });
     replace(
       client,
-      h('option', { value: '' }),
-      view.options.agents.map((a) => h('option', { value: a.id }, a.label)),
+      ...(hasClientFallback ? [h('option', { value: '' })] : []),
+      listedClients.map((a) => h('option', { value: a.id }, a.label)),
     );
-    client.value = r.client;
+    client.disabled = !listedClients.length;
+    client.value = r.client
+      ? r.client
+      : hasClientFallback
+        ? ''
+        : listedClients.some((a) => a.id === resolvedInitial.client)
+          ? resolvedInitial.client
+          : (listedClients[0]?.id ?? '');
 
     const provider = h('select', {
       'aria-label': t('shell.table.providerFor', { scope }),
@@ -315,6 +539,14 @@ export function agentTable(o: AgentTableOptions) {
         r.provider = provider.value;
         // Each provider, and each agent's own login, serves models of its own.
         r.model = '';
+        if (r.provider) {
+          const runners = compatibleRunnerOptions(r.provider, view, o.health);
+          const current = r.client || o.fallback(stage).base.client;
+          if (runners.length && !runners.some((a) => a.id === current)) {
+            r.client = runners[0]!.id;
+          }
+        }
+        syncEffortForModel();
         o.changed(true);
         discover(r.provider, agentOf());
       },
@@ -324,22 +556,16 @@ export function agentTable(o: AgentTableOptions) {
     const listed = r.provider && !names.includes(r.provider) ? [...names, r.provider] : names;
     replace(
       provider,
-      h('option', { value: '' }),
+      ...(isDefault && defaultMode === 'provider' ? [] : [h('option', { value: '' })]),
       listed.map((n) => h('option', { value: n }, n)),
     );
-    provider.value = r.provider;
+    provider.value =
+      isDefault && defaultMode === 'provider' ? r.provider || resolvedInitial.provider : r.provider;
 
     const providerError = h('div', { class: 'field-error', hidden: true });
     const modelError = h('div', { class: 'field-error', hidden: true });
     const discovery = h('div', { class: 'discovery failed', hidden: true });
 
-    /** The agent that serves the row, whose own login is used when no provider is chosen. */
-    const agentOf = () => r.client || o.fallback(stage).base.client;
-    const discovered = () => {
-      if (r.provider) return o.discoveries.get(r.provider);
-      const agent = agentOf();
-      return agent ? o.discoveries.get(loginKey(agent)) : undefined;
-    };
     const model = h('input', {
       type: 'text',
       value: r.model,
@@ -348,27 +574,45 @@ export function agentTable(o: AgentTableOptions) {
       'aria-label': t('shell.table.modelFor', { scope }),
       oninput: () => {
         r.model = model.value;
+        ensureImplicitClient();
+        syncEffortForModel();
         o.changed(false);
       },
     });
+    const refreshBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'model-refresh',
+        title: t('shell.table.refreshModels'),
+        'aria-label': t('shell.table.refreshModels'),
+        onclick: () => {
+          const activeProvider = providerOf();
+          const agent = agentOf();
+          discover(activeProvider, agent, true);
+        },
+      },
+      icon('refresh-cw'),
+    );
     /** The list's own row asks for the models, says while it waits, then offers asking again. */
     const discoverAction = (found: Discovery | undefined): ComboAction | undefined => {
+      const activeProvider = providerOf();
       const agent = agentOf();
-      if (!r.provider && !agent) return undefined;
+      if (!activeProvider && !agent) return undefined;
       return {
         label: found?.busy
           ? t('shell.table.discovering')
           : found?.found
             ? t('shell.table.discoverAgain')
             : t('shell.table.discover'),
-        title: r.provider
-          ? t('shell.table.discoverProvider', { provider: r.provider })
+        title: activeProvider
+          ? t('shell.table.discoverProvider', { provider: activeProvider })
           : t('shell.table.discoverLogin', { agent: agentLabel(agent) }),
         busy: !!found?.busy,
         run: () =>
-          void (r.provider
-            ? o.discoveries.run(r.provider, () => o.changed(false))
-            : o.discoveries.runLogin(agent, agentLabel(agent), () => o.changed(false))),
+          void (activeProvider
+            ? o.discoveries.run(activeProvider, () => o.changed(false))
+            : o.discoveries.runLogin(agent, agentLabel(agent), () => o.changed(false), true)),
       };
     };
     const found = discovered();
@@ -379,21 +623,72 @@ export function agentTable(o: AgentTableOptions) {
       below: [discovery, modelError],
       ...(initialAction ? { action: initialAction } : {}),
       clear: t('shell.table.clearModel'),
+      onPick: () => {
+        ensureImplicitClient();
+        syncEffortForModel();
+        o.changed(false);
+      },
     });
+    const modelControl = h('div', { class: 'model-input-wrap' }, models.element, refreshBtn);
 
     const effort = h('select', {
       'aria-label': t('shell.table.effortFor', { scope }),
       onchange: () => {
         r.effort = effort.value;
+        ensureImplicitClient();
         o.changed(false);
       },
     });
-    replace(
-      effort,
-      h('option', { value: '' }),
-      view.options.efforts.map((e) => h('option', { value: e.id }, e.label)),
+    const effortEmbeddedBadge = h(
+      'div',
+      {
+        class: 'effort-embedded',
+        title: t('shell.table.effortEmbeddedTitle'),
+        hidden: true,
+      },
+      t('shell.table.effortEmbedded'),
     );
-    effort.value = r.effort;
+    const effortControl = h('div', { class: 'effort-wrap' }, effort, effortEmbeddedBadge);
+
+    const switchDefaultMode = (targetMode: 'local' | 'provider') => {
+      if (targetMode === defaultMode) return;
+      if (targetMode === 'provider') {
+        const availableProviders = o.providers();
+        if (!availableProviders.length) return;
+        const chosenProvider =
+          r.provider || o.fallback(stage).base.provider || availableProviders[0]!;
+        r.provider = chosenProvider;
+        r.model = '';
+        const runners = compatibleRunnerOptions(chosenProvider, view, o.health);
+        const current = r.client || o.fallback(stage).base.client;
+        if (runners.length && !runners.some((a) => a.id === current)) {
+          r.client = runners[0]!.id;
+        }
+        syncEffortForModel();
+        o.changed(true);
+        discover(r.provider, agentOf());
+      } else {
+        r.provider = '';
+        r.model = '';
+        const localAgents = dialog
+          ? localAgentOptions(view, o.health)
+          : installedAgentOptions(view, o.health);
+        const current = r.client || o.fallback(stage).base.client;
+        if (r.client && !localAgents.some((a) => a.id === r.client)) {
+          const preferred = preferredLocalAgent(view, o.health);
+          r.client = dialog
+            ? ''
+            : localAgents.some((a) => a.id === preferred)
+              ? preferred
+              : (localAgents[0]?.id ?? '');
+        } else if (!r.client && localAgents.length && !localAgents.some((a) => a.id === current)) {
+          r.client = localAgents[0]!.id;
+        }
+        syncEffortForModel();
+        o.changed(true);
+        discover('', agentOf());
+      }
+    };
 
     /** Labels of the default row's fields in the dialog, saying when Settings decide. */
     const tags: Partial<Record<Field, HTMLElement>> =
@@ -403,52 +698,121 @@ export function agentTable(o: AgentTableOptions) {
     refreshers.push(() => {
       const { base } = o.fallback(stage);
       const now = discovered();
+      const effectiveProvider = providerOf();
+      const effectiveClient = agentOf();
       models.update(now?.found ?? [], discoverAction(now));
+      refreshBtn.disabled = !!now?.busy || (!effectiveProvider && !effectiveClient);
+      refreshBtn.classList.toggle('spinning', !!now?.busy);
+      refreshBtn.title = now?.source
+        ? t('shell.table.refreshModelsFrom', { source: now.source })
+        : t('shell.table.refreshModels');
       discovery.textContent = now?.failed ? (now.message ?? '') : '';
       discovery.hidden = !now?.failed;
-      if (!base.client) firstOption(client, undefined, t('shell.table.noLoggedInAgent'));
-      else
-        firstOption(
-          client,
-          'client',
-          labelled('client', agentLabel(base.client), agentLabel(base.client)),
-        );
+      if (hasClientFallback) {
+        if (!base.client || !listedClients.length)
+          firstOption(client, undefined, t('shell.table.noLoggedInAgent'));
+        else
+          firstOption(
+            client,
+            'client',
+            labelled('client', agentLabel(base.client), agentLabel(base.client)),
+          );
+      } else if (!r.client) {
+        client.value = listedClients.some((a) => a.id === base.client)
+          ? base.client
+          : (listedClients[0]?.id ?? '');
+      }
       const ownModel = !!r.model.trim();
       // Without a provider or model of its own the row takes those it falls back to, unless
       // they are another agent's own login; choosing no provider clears the model.
       const inherits = takesBinding(r.client || base.client, base);
-      if ((!r.provider && ownModel) || !inherits)
-        firstOption(provider, undefined, t('shell.table.ownLogin'));
-      else
-        firstOption(
-          provider,
-          'provider',
-          labelled(
+      if (!(isDefault && defaultMode === 'provider')) {
+        if ((!r.provider && ownModel) || !inherits)
+          firstOption(provider, undefined, t('shell.table.ownLogin'));
+        else
+          firstOption(
+            provider,
             'provider',
-            base.provider || t('shell.table.ownLoginLower'),
-            t('shell.table.ownLogin'),
-          ),
-        );
-      model.placeholder = r.provider
+            labelled(
+              'provider',
+              base.provider || t('shell.table.ownLoginLower'),
+              t('shell.table.ownLogin'),
+            ),
+          );
+      }
+      const nativeDefaultModel = !effectiveProvider ? now?.defaultModel : undefined;
+      const nativePlaceholder = nativeDefaultModel
+        ? t('shell.table.defaultModelNamed', { model: nativeDefaultModel })
+        : t('shell.table.defaultModel');
+      model.placeholder = effectiveProvider
         ? t('shell.table.modelName')
         : inherits
           ? labelled(
               'model',
-              [base.provider, base.model || t('shell.table.defaultModelLower')]
+              [
+                base.provider,
+                base.model || nativeDefaultModel || t('shell.table.defaultModelLower'),
+              ]
                 .filter(Boolean)
                 .join(' · '),
-              t('shell.table.defaultModel'),
+              nativePlaceholder,
             )
-          : t('shell.table.defaultModel');
-      firstOption(
-        effort,
-        'effort',
-        labelled(
-          'effort',
-          base.effort ? effortLabel(base.effort) : t('shell.table.pipelineDecidesLower'),
-          t('shell.table.pipelineDecides'),
-        ),
+          : nativePlaceholder;
+
+      const spec = resolveEffortSpec(
+        effectiveClient,
+        r.model || base.model,
+        now,
+        !!effectiveProvider,
       );
+      if (spec.kind === 'embedded') {
+        effort.hidden = true;
+        effortEmbeddedBadge.hidden = false;
+      } else {
+        effort.hidden = false;
+        effortEmbeddedBadge.hidden = true;
+        if (spec.kind === 'unsupported') {
+          effort.disabled = true;
+          replace(effort, h('option', { value: '' }, t('shell.table.effortUnsupported')));
+          effort.value = '';
+        } else {
+          effort.disabled = false;
+          const listedEfforts =
+            r.effort && !spec.efforts.includes(r.effort)
+              ? [...spec.efforts, r.effort]
+              : spec.efforts;
+          replace(
+            effort,
+            h('option', { value: '' }),
+            listedEfforts.map((id) =>
+              h(
+                'option',
+                { value: id },
+                spec.defaultEffort === id
+                  ? `${effortLabel(id)} · ${t('shell.table.default')}`
+                  : effortLabel(id),
+              ),
+            ),
+          );
+          effort.value = r.effort;
+          const defaultLabel = base.effort
+            ? effortLabel(base.effort).toLowerCase()
+            : spec.defaultEffort
+              ? t('shell.table.effortDefault', { effort: effortLabel(spec.defaultEffort) })
+              : t('shell.table.pipelineDecidesLower');
+          firstOption(
+            effort,
+            'effort',
+            labelled(
+              'effort',
+              defaultLabel,
+              spec.defaultEffort
+                ? t('shell.table.effortDefault', { effort: effortLabel(spec.defaultEffort) })
+                : t('shell.table.pipelineDecides'),
+            ),
+          );
+        }
+      }
       if (dialog) {
         const inherited: Record<Field, boolean> = {
           client: !r.client,
@@ -478,30 +842,115 @@ export function agentTable(o: AgentTableOptions) {
     const description = stage
       ? (view.options.stages.find((s) => s.id === stage)?.description ?? '')
       : t('shell.table.everyStage');
+
+    const buildModeBar = () => {
+      const hasProviders = o.providers().length > 0;
+      return h(
+        'div',
+        { class: 'mode-bar' },
+        h('span', { class: 'mode-label' }, t('shell.table.modeLabel')),
+        h(
+          'div',
+          { class: 'seg small', role: 'radiogroup', 'aria-label': t('shell.table.modeLabel') },
+          h(
+            'button',
+            {
+              type: 'button',
+              role: 'radio',
+              class: defaultMode === 'local' ? 'on' : '',
+              'aria-checked': String(defaultMode === 'local'),
+              onclick: () => switchDefaultMode('local'),
+            },
+            t('shell.table.modeLocal'),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              role: 'radio',
+              class: defaultMode === 'provider' ? 'on' : '',
+              'aria-checked': String(defaultMode === 'provider'),
+              disabled: !hasProviders && defaultMode !== 'provider',
+              title: !hasProviders ? t('shell.table.noProviders') : undefined,
+              onclick: () => switchDefaultMode('provider'),
+            },
+            t('shell.table.modeProvider'),
+          ),
+        ),
+      );
+    };
+
     /** Each field's control and the messages about it. */
-    const cells: [string, HTMLElement, Field, Child[]][] = [
+    const defaultCells: [string, HTMLElement, Field, Child[]][] =
+      defaultMode === 'provider'
+        ? [
+            [t('shell.table.provider'), provider, 'provider', [providerError]],
+            [t('shell.table.runner'), client, 'client', []],
+            [t('shell.table.model'), modelControl, 'model', [discovery, modelError]],
+            [t('shell.table.effort'), effortControl, 'effort', []],
+          ]
+        : [
+            [t('shell.table.agent'), client, 'client', []],
+            [t('shell.table.model'), modelControl, 'model', [discovery, modelError]],
+            [t('shell.table.effort'), effortControl, 'effort', []],
+          ];
+    const stageCells: [string, HTMLElement, Field, Child[]][] = [
       [t('shell.table.agent'), client, 'client', []],
       [t('shell.table.provider'), provider, 'provider', [providerError]],
-      [t('shell.table.model'), models.element, 'model', [discovery, modelError]],
-      [t('shell.table.effort'), effort, 'effort', []],
+      [t('shell.table.model'), modelControl, 'model', [discovery, modelError]],
+      [t('shell.table.effort'), effortControl, 'effort', []],
     ];
+
     const cellClass = (field: Field) => (field === 'model' ? 'model-cell' : undefined);
     // The cards share a height, so their messages go below them instead of stretching every card.
     if (dialog && !stage)
       return h(
         'div',
-        { class: 'field-row' },
-        cells.map(([label, control, field, notes]) =>
-          h(
-            'div',
-            { class: 'field-slot' },
+        { class: 'default-picker-block' },
+        buildModeBar(),
+        h(
+          'div',
+          { class: `field-row mode-${defaultMode}` },
+          defaultCells.map(([label, control, field, notes]) =>
             h(
               'div',
-              { class: field === 'model' ? 'field-card model-cell' : 'field-card' },
-              h('span', { class: 'field-label' }, label, tags[field]),
-              control,
+              { class: 'field-slot' },
+              h(
+                'div',
+                { class: field === 'model' ? 'field-card model-cell' : 'field-card' },
+                h('span', { class: 'field-label' }, label, tags[field]),
+                control,
+              ),
+              h('div', { class: 'field-notes' }, notes),
             ),
-            h('div', { class: 'field-notes' }, notes),
+          ),
+        ),
+      );
+    if (!dialog && !stage)
+      return h(
+        'div',
+        { class: 'default-settings-card' },
+        h(
+          'div',
+          { class: 'default-settings-head' },
+          h('b', null, o.defaultLabel ?? t('shell.table.defaultRow'), helpTip(description)),
+          buildModeBar(),
+        ),
+        h(
+          'div',
+          { class: `field-row mode-${defaultMode}` },
+          defaultCells.map(([label, control, field, notes]) =>
+            h(
+              'div',
+              { class: 'field-slot' },
+              h(
+                'div',
+                { class: field === 'model' ? 'field-card model-cell' : 'field-card' },
+                h('span', { class: 'field-label' }, label),
+                control,
+              ),
+              h('div', { class: 'field-notes' }, notes),
+            ),
           ),
         ),
       );
@@ -520,7 +969,7 @@ export function agentTable(o: AgentTableOptions) {
               helpTip(description),
             ),
       ),
-      cells.map(([, control, field, notes]) =>
+      stageCells.map(([, control, field, notes]) =>
         notes.length ? h('div', { class: cellClass(field) }, control, notes) : control,
       ),
     );
@@ -532,20 +981,27 @@ export function agentTable(o: AgentTableOptions) {
     ? defaultRow
     : h(
         'div',
-        { class: 'stage-table agent-table' },
+        { class: 'agent-config-stack' },
+        defaultRow,
         h(
           'div',
-          { class: 'stage-row head-row' },
-          h('span', null, t('shell.table.stage')),
-          h('span', null, t('shell.table.agent')),
-          h('span', null, t('shell.table.provider')),
-          h('span', null, t('shell.table.model')),
-          h('span', null, t('shell.table.effort')),
+          { class: 'stage-table agent-table' },
+          h(
+            'div',
+            { class: 'stage-row head-row' },
+            h('span', null, t('shell.table.stage')),
+            h('span', null, t('shell.table.agent')),
+            h('span', null, t('shell.table.provider')),
+            h('span', null, t('shell.table.model')),
+            h('span', null, t('shell.table.effort')),
+          ),
+          stageRows,
         ),
-        defaultRow,
-        stageRows,
       );
   const refresh = () => refreshers.forEach((r) => r());
   refresh();
+  // Automatically discover models for the active default target when not yet cached.
+  const initialDefault = resolveRow(o.rows.agent, o.fallback(undefined).base);
+  discover(initialDefault.provider, initialDefault.client);
   return { element, stageRows, refresh };
 }

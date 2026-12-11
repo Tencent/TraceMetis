@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import {
   AnyAgentModelProvider,
+  effortForClient,
   parseServices,
   validateServiceBindings,
   type AgentCall,
@@ -858,4 +859,15 @@ test('different backends and concurrent providers never share session directorie
     }),
   );
   assert.equal(new Set(workspaces).size, clients.length);
+});
+
+test('effortForClient maps extended reasoning levels to each backend', () => {
+  assert.equal(effortForClient('codex', 'xhigh'), 'xhigh');
+  assert.equal(effortForClient('codex', 'ultra'), 'ultra');
+  assert.equal(effortForClient('codex', 'off'), 'none');
+  assert.equal(effortForClient('pi', 'none'), 'off');
+  assert.equal(effortForClient('pi', 'xhigh'), 'xhigh');
+  assert.equal(effortForClient('claude', 'max'), 'max');
+  assert.equal(effortForClient('claude', 'ultra'), undefined);
+  assert.equal(effortForClient('cursor', 'high'), undefined);
 });

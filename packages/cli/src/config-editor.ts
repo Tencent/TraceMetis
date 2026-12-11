@@ -82,9 +82,15 @@ const options: ConfigView['options'] = {
     },
   ],
   efforts: [
+    { id: 'off', label: 'Off', description: 'Disable extra reasoning.' },
+    { id: 'none', label: 'None', description: 'No extra reasoning.' },
+    { id: 'minimal', label: 'Minimal', description: 'Lightest reasoning.' },
     { id: 'low', label: 'Low', description: 'Fastest; little deliberation.' },
     { id: 'medium', label: 'Medium', description: 'Balanced.' },
     { id: 'high', label: 'High', description: 'Most deliberate and slowest.' },
+    { id: 'xhigh', label: 'Extra High', description: 'Extended deliberation.' },
+    { id: 'max', label: 'Max', description: 'Maximum reasoning budget.' },
+    { id: 'ultra', label: 'Ultra', description: 'Deepest deliberation when supported.' },
   ],
   stages: [
     {
@@ -358,7 +364,11 @@ export async function discoverModels(
 
 const AGENT_LISTING_TIMEOUT_MS = 30_000;
 
-export type AgentModelLister = (client: AgentClient, signal: AbortSignal) => Promise<ModelChoice[]>;
+export type AgentModelLister = (
+  client: AgentClient,
+  signal: AbortSignal,
+  options?: { readonly refresh?: boolean },
+) => Promise<ModelChoice[] | AgentModelsResult>;
 
 /** Lists the models an agent's own login offers; a HostError says what went wrong. */
 export async function discoverAgentModels(
@@ -367,17 +377,20 @@ export async function discoverAgentModels(
 ): Promise<AgentModelsResult> {
   const agent = options.agents.find((a) => a.id === request?.client);
   if (!agent) throw new HostError('Unknown agent ' + String(request?.client));
-  let models: ModelChoice[];
+  let listed: ModelChoice[] | AgentModelsResult;
   try {
-    models = await list(agent.id as AgentClient, AbortSignal.timeout(AGENT_LISTING_TIMEOUT_MS));
+    listed = await list(agent.id as AgentClient, AbortSignal.timeout(AGENT_LISTING_TIMEOUT_MS), {
+      ...(request.refresh ? { refresh: true } : {}),
+    });
   } catch (error) {
     throw new HostError(listingFailure(agent, error) + '. Type the model name instead.');
   }
-  if (!models.length)
+  const result: AgentModelsResult = Array.isArray(listed) ? { models: listed } : listed;
+  if (!result.models.length)
     throw new HostError(
       `${agent.label} listed no models for your login. Type the model name instead.`,
     );
-  return { models };
+  return result;
 }
 
 function listingFailure(agent: { id: string; label: string }, error: unknown): string {

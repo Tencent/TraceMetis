@@ -8,6 +8,7 @@ import type {
 } from '../../shared/protocol.js';
 import {
   BUILT_IN,
+  PROVIDER_RUNNERS,
   STAGES,
   agentTable,
   discoveries,
@@ -33,12 +34,6 @@ const LOGGED_OUT: ReadonlySet<HealthEntry['state']> = new Set([
   'installing',
   'signing-in',
 ]);
-
-const PROVIDER_AGENTS: Readonly<Record<string, readonly string[]>> = {
-  'anthropic-compatible': ['claude', 'pi'],
-  'openai-compatible': ['codex', 'pi', 'codebuddy'],
-  litellm: ['claude', 'codex', 'pi', 'codebuddy'],
-};
 
 /**
  * Agents not known to be logged out on their own accounts; every agent before health is checked,
@@ -66,17 +61,32 @@ export function providerAgentIds(
   health: readonly HealthEntry[] = [],
 ): readonly string[] {
   if (!provider) return [];
-  const compatible = new Set(PROVIDER_AGENTS[provider.protocol || 'openai-compatible'] ?? []);
-  const states = new Map(health.filter((e) => e.kind === 'agent').map((e) => [e.id, e.state]));
+  const compatible = new Set(PROVIDER_RUNNERS[provider.protocol || 'openai-compatible'] ?? []);
+  const entries = new Map(health.filter((e) => e.kind === 'agent').map((e) => [e.id, e]));
   return view.options.agents
     .filter((a) => {
       if (!compatible.has(a.id)) return false;
-      const state = states.get(a.id);
+      const entry = entries.get(a.id);
+      if (entry?.runtime === 'ready') return true;
+      if (entry?.runtime === 'missing' || entry?.runtime === 'installing') return false;
+      const state = entry?.state;
       // Claude's Agent SDK ships with TraceMetis even when the global `claude` CLI is absent.
       if (a.id === 'claude') return state !== 'installing';
       return state !== 'missing' && state !== 'installing';
     })
     .map((a) => a.id);
+}
+
+/** Preferred compatible runner for `provider`, ordered by protocol fit. */
+export function preferredRunnerFor(
+  provider: ProviderView | undefined,
+  view: ConfigView,
+  health: readonly HealthEntry[] = [],
+): string {
+  if (!provider) return '';
+  const allowed = new Set(providerAgentIds(provider, view, health));
+  const order = PROVIDER_RUNNERS[provider.protocol || 'openai-compatible'] ?? [];
+  return order.find((id) => allowed.has(id)) ?? [...allowed][0] ?? '';
 }
 
 /** Agents the picker offers: those usable on their own login, or with a configured provider. */
@@ -403,6 +413,7 @@ export function agentPicker(
   };
 
   let table: ReturnType<typeof agentTable> | undefined;
+  let currentHealth: readonly HealthEntry[] = initialHealth;
   function render() {
     const filtered = picker.filteredView();
     if (!filtered) return;
@@ -410,6 +421,7 @@ export function agentPicker(
       view: filtered,
       rows: picker.rows,
       providers: picker.providers,
+      health: currentHealth,
       discoveries: found,
       fallback: picker.fallback,
       layout: 'dialog',
@@ -430,6 +442,7 @@ export function agentPicker(
     /** New settings keep the choices; a provider deleted since shows as a problem. */
     show(next: ConfigView, nextHealth?: readonly HealthEntry[]) {
       view = next;
+      if (nextHealth !== undefined) currentHealth = nextHealth;
       picker.apply(next, nextHealth);
       render();
     },

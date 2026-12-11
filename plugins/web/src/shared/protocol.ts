@@ -163,6 +163,12 @@ export interface ServiceState {
 export type HealthState =
   'ok' | 'down' | 'missing' | 'unknown' | 'checking' | 'installing' | 'signing-in';
 
+/** Whether an agent's CLI or bundled SDK is executable on this host. */
+export type RuntimeState = 'ready' | 'missing' | 'installing';
+
+/** How an agent authenticates when no TraceMetis provider is selected. */
+export type AuthSource = 'official' | 'local-config' | 'env' | 'none';
+
 export interface HealthTarget {
   readonly kind: 'agent' | 'provider';
   /** Agent client (`claude`, `codex`) or provider name. */
@@ -171,6 +177,14 @@ export interface HealthTarget {
 
 export interface HealthEntry extends HealthTarget {
   readonly state: HealthState;
+  /** Runtime availability for agent harnesses, independent of native account login. */
+  readonly runtime?: RuntimeState;
+  /** How native credentials were detected for an agent harness. */
+  readonly authSource?: AuthSource;
+  /** Where the health probe read its answer from (e.g. `~/.codex/config.toml`). */
+  readonly probeSource?: string;
+  /** Concrete native default model detected for an agent harness, when known. */
+  readonly defaultModel?: string;
   readonly detail?: string;
   readonly checkedAt?: string;
   /** A check asked for it, or a model call of an analysis reported it. */
@@ -684,6 +698,8 @@ export interface DiscoverModelsResult {
 /** Lists the models an agent's own login offers; nothing is saved. */
 export interface AgentModelsRequest {
   readonly client: string;
+  /** Bypass the short-lived discovery cache and probe the client again. */
+  readonly refresh?: boolean;
 }
 
 export interface AgentModel {
@@ -693,10 +709,22 @@ export interface AgentModel {
   readonly description?: string;
   /** The model the agent uses when none is named. */
   readonly isDefault?: boolean;
+  /** Reasoning effort levels this model accepts when known. */
+  readonly supportedEfforts?: readonly string[];
+  /** Default reasoning effort for this model when known. */
+  readonly defaultEffort?: string;
+  /** True when the model ID itself encodes its reasoning effort. */
+  readonly effortEmbedded?: boolean;
 }
 
 export interface AgentModelsResult {
   readonly models: readonly AgentModel[];
+  /** Native default model configured for this client, when known. */
+  readonly defaultModel?: string;
+  /** Reasoning effort levels supported by this client when a model does not specify its own. */
+  readonly defaultEfforts?: readonly string[];
+  /** Human-readable description of where the models were discovered from. */
+  readonly source?: string;
 }
 
 /** Rough model usage of one analysis, for the confirmation dialog only. */

@@ -109,6 +109,12 @@ export interface ModelChoice {
   description?: string;
   /** The model the backend uses when none is named. */
   isDefault?: boolean;
+  /** Reasoning effort levels this model supports when known. */
+  supportedEfforts?: readonly string[];
+  /** The model's default reasoning effort when known. */
+  defaultEffort?: string;
+  /** True when the model ID itself encodes its reasoning effort. */
+  effortEmbedded?: boolean;
 }
 export interface AgentAdapter {
   readonly id: string;
