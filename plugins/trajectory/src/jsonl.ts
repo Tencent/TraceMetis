@@ -152,17 +152,32 @@ function resume(
   return { offset: c.offset, state, hash: c.hash };
 }
 
-async function prefixHash(file: FileHandle, end: number, signal: AbortSignal): Promise<Hash> {
+async function hashPrefix(file: FileHandle, end: number, signal: AbortSignal) {
   const hash = createHash('sha256');
+  let blankTail: { offset: number; hash: Hash } | undefined = { offset: 0, hash: hash.copy() };
   for (let offset = 0; offset < end;) {
     signal.throwIfAborted();
     const buffer = Buffer.allocUnsafe(Math.min(65536, end - offset));
     const { bytesRead } = await file.read(buffer, 0, buffer.length, offset);
     if (!bytesRead) throw new Error('Trace file was truncated during the read');
-    hash.update(buffer.subarray(0, bytesRead));
+    const bytes = buffer.subarray(0, bytesRead);
+    const lf = bytes.lastIndexOf(10);
+    const tail = bytes.subarray(lf + 1);
+    // Only space, tab and CR can precede a JSON object on the same line.
+    const blank =
+      (lf >= 0 || blankTail !== undefined) &&
+      tail.every((byte) => byte === 32 || byte === 9 || byte === 13);
+    if (lf >= 0 && blank) {
+      hash.update(bytes.subarray(0, lf + 1));
+      blankTail = { offset: offset + lf + 1, hash: hash.copy() };
+      hash.update(tail);
+    } else {
+      if (!blank) blankTail = undefined;
+      hash.update(bytes);
+    }
     offset += bytesRead;
   }
-  return hash;
+  return { hash, blankTail };
 }
 
 export function jsonlSource(format: string, decode: Decode): TraceSource {
@@ -180,11 +195,14 @@ export function jsonlSource(format: string, decode: Decode): TraceSource {
         if (!stat.isFile()) throw new Error('Expected a regular JSONL file');
         const end = Number(stat.size);
         const input = JSON.stringify([format, uri]);
-        const { offset, state, hash: savedHash } = resume(cursor, input, end);
+        const { offset: savedOffset, state, hash: savedHash } = resume(cursor, input, end);
         const locale = (context as Partial<SessionStageContext>).locale;
         state.language = locale ? languageOf(locale) : 'en';
-        const hash = await prefixHash(file, offset, signal);
-        if (savedHash && hash.copy().digest('hex') !== savedHash) throw new TraceRewrittenError();
+        const prefix = await hashPrefix(file, savedOffset, signal);
+        if (savedHash && prefix.hash.copy().digest('hex') !== savedHash)
+          throw new TraceRewrittenError();
+        // Older cursors could consume the blank start of a line before it became a record.
+        const { offset, hash } = prefix.blankTail ?? { offset: savedOffset, hash: prefix.hash };
         let consumed = offset;
         const checkpoint = () =>
           JSON.stringify({
@@ -202,12 +220,13 @@ export function jsonlSource(format: string, decode: Decode): TraceSource {
             },
           });
         let events: TraceEvent[] = [];
+        let blankTail = false;
         const batch = (complete: boolean): TraceBatch => ({
           events,
           complete,
           cursor: checkpoint(),
           inputHash: hash.copy().digest('hex'),
-          pendingRecord: complete && consumed < end,
+          pendingRecord: complete && consumed < end && !blankTail,
           ...(state.sourceDirectory ? { sourceDirectory: state.sourceDirectory } : {}),
         });
         const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -219,6 +238,10 @@ export function jsonlSource(format: string, decode: Decode): TraceSource {
           } catch {
             if (!line.terminated) break;
             throw new Error(`Invalid UTF-8 at ${uri}, byte ${line.start}`);
+          }
+          if (!text && !line.terminated) {
+            blankTail = true;
+            break;
           }
           if (text) {
             let value: unknown;
