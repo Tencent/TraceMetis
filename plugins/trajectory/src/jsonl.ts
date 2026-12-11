@@ -220,12 +220,13 @@ export function jsonlSource(format: string, decode: Decode): TraceSource {
             },
           });
         let events: TraceEvent[] = [];
+        let blankTail = false;
         const batch = (complete: boolean): TraceBatch => ({
           events,
           complete,
           cursor: checkpoint(),
           inputHash: hash.copy().digest('hex'),
-          pendingRecord: complete && consumed < end,
+          pendingRecord: complete && consumed < end && !blankTail,
           ...(state.sourceDirectory ? { sourceDirectory: state.sourceDirectory } : {}),
         });
         const utf8 = new TextDecoder('utf-8', { fatal: true });
@@ -238,7 +239,10 @@ export function jsonlSource(format: string, decode: Decode): TraceSource {
             if (!line.terminated) break;
             throw new Error(`Invalid UTF-8 at ${uri}, byte ${line.start}`);
           }
-          if (!text && !line.terminated) break;
+          if (!text && !line.terminated) {
+            blankTail = true;
+            break;
+          }
           if (text) {
             let value: unknown;
             try {

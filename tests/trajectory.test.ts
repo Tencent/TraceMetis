@@ -377,9 +377,10 @@ test('cursors reject changed input, malformed complete records fail at their byt
 });
 
 test('resuming after a whitespace-only fragment preserves event IDs and evidence', async (t) => {
-  for (const [name, newline, padding] of [
-    ['LF', '\n', ' \t'],
-    ['CRLF', '\r\n', ' \t'],
+  for (const [name, newline, padding, continuation = ''] of [
+    ['LF with spaces', '\n', '  '],
+    ['CRLF with a tab', '\r\n', '\t'],
+    ['split CRLF', '\r\n', '\r', '\n'],
     ['padding across read chunks', '\n', ' '.repeat(65536) + '\t'],
   ] as const) {
     await t.test(name, async (t) => {
@@ -389,10 +390,14 @@ test('resuming after a whitespace-only fragment preserves event IDs and evidence
       const start = await read(codexSource, source);
       await appendFile(path, padding);
 
-      let partial: TraceBatch | undefined;
-      for await (const batch of codexSource.read(source, ctx, start.cursor)) partial = batch;
-      assert.ok(partial?.complete && partial.cursor);
-      assert.deepEqual(partial.events, []);
+      for (const cursor of [undefined, start.cursor]) {
+        let partial: TraceBatch | undefined;
+        for await (const batch of codexSource.read(source, ctx, cursor)) partial = batch;
+        assert.ok(partial?.complete);
+        assert.deepEqual(partial.events, []);
+        assert.equal(partial.cursor, start.cursor);
+        assert.equal(partial.pendingRecord, false);
+      }
 
       const row = {
         type: 'response_item',
@@ -402,14 +407,12 @@ test('resuming after a whitespace-only fragment preserves event IDs and evidence
           content: [{ type: 'output_text', text: '检查' }],
         },
       };
-      await appendFile(path, JSON.stringify(row) + newline);
-      const resumed = await read(codexSource, source, partial.cursor);
+      await appendFile(path, continuation + JSON.stringify(row) + newline);
+      const resumed = await read(codexSource, source, start.cursor);
       const full = await read(codexSource, source);
 
       assert.deepEqual(resumed.events, full.events);
       assert.equal(resumed.cursor, full.cursor);
-      assert.equal(partial.pendingRecord, true);
-      assert.equal(partial.cursor, start.cursor);
 
       const legacyPrefix = prefix + padding;
       const legacyCursor = JSON.stringify({
