@@ -748,6 +748,16 @@ test('document facts rebuild files, outlines and snapshots from Claude Code and 
     ],
   );
   assert.ok(!codexFacts.documents[1]!.content.includes('Wall time'));
+
+  const moved = call(
+    'apply_patch',
+    '*** Begin Patch\n*** Update File: /work/draft.md\n*** Move to: /work/slides.md\n@@\n-# Draft\n+# Slides\n*** End Patch',
+    'Success',
+  );
+  const result = documentFacts(moved, groupActions(moved), '/work', 'en');
+  assert.deepEqual(result.facts[0]!.writes, ['slides.md']);
+  assert.equal(result.documents[0]!.path, 'slides.md');
+  assert.equal(result.documents[0]!.content, '# Slides');
 });
 
 test('labeling operations cannot put a locked root under another goal', () => {

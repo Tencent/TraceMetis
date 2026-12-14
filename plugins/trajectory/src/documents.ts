@@ -341,10 +341,17 @@ function unquote(literal: string): string {
     });
 }
 
+function resolvePatchMoves(patch: string) {
+  return patch.replace(
+    /^\*\*\* Update File: [^\n]+\n\*\*\* Move to: ([^\n]+)/gmu,
+    '*** Update File: $1',
+  );
+}
+
 /** (op, path, content) of each file in an apply_patch text. */
 function patchFiles(patch: string, root?: string): ['write' | 'edit', string, string][] {
   const out: ['write' | 'edit', string, string][] = [];
-  const parts = patch.split(/^\*\*\* (Add|Update|Delete) File: ([^\n]+)\n/mu);
+  const parts = resolvePatchMoves(patch).split(/^\*\*\* (Add|Update|Delete) File: ([^\n]+)\n/mu);
   for (let i = 1; i + 2 < parts.length; i += 3) {
     const op = parts[i]!,
       p = relativeTo(parts[i + 1]!.trim(), root),
@@ -364,7 +371,7 @@ function patchFiles(patch: string, root?: string): ['write' | 'edit', string, st
 }
 
 function patchWrites(text: string, root?: string) {
-  return [...text.matchAll(PATCH_FILE)]
+  return [...resolvePatchMoves(text).matchAll(PATCH_FILE)]
     .filter((m) => m[1] !== 'Delete')
     .map((m) => relativeTo(m[2]!.trim(), root));
 }
