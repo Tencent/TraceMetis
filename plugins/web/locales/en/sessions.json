@@ -211,7 +211,7 @@
   "sessions.list.subagentsTitle": "Include sessions that another agent started",
   "sessions.list.tokens": "{input} input · {output} output tokens",
   "sessions.list.unfold": "Show these sessions",
-  "sessions.list.unreadable": " · {n} could not be read",
+  "sessions.list.unreadable": " · {n} failed to convert",
   "sessions.list.writtenRecently": "Written to in the last 10 minutes",
   "sessions.sources.add": "Add a folder",
   "sessions.sources.addTitle": "Add a folder that {name} session logs are in",
