@@ -29,6 +29,7 @@ import {
   type WorkingLabels,
 } from '@tracemetis/core';
 import { documentFacts, groupActions } from '@tracemetis/trajectory';
+import { execCall } from '../plugins/trajectory/dist/documents.js';
 
 const context: SessionStageContext = {
   sessionId: 's',
@@ -758,6 +759,30 @@ test('document facts rebuild files, outlines and snapshots from Claude Code and 
   assert.deepEqual(result.facts[0]!.writes, ['slides.md']);
   assert.equal(result.documents[0]!.path, 'slides.md');
   assert.equal(result.documents[0]!.content, '# Slides');
+
+  const move = '*** Update File: draft.md\n*** Move to: slides.md\n@@\n-# Draft\n+# Slides';
+  const code =
+    'await tools.apply_patch(' +
+    JSON.stringify('*** Begin Patch\n' + move + '\n*** End Patch') +
+    ')';
+  const history = [
+    ...call('apply_patch', '*** Add File: slides.md\n+# Unrelated\n*** End Patch', 'Success'),
+    ...call('apply_patch', '*** Delete File: slides.md\n*** End Patch', 'Success'),
+    ...call(
+      'apply_patch',
+      '*** Add File: draft.md\n+# Draft\n+Keep this line\n*** End Patch',
+      'Success',
+    ),
+    ...call('exec', code, 'Success'),
+  ];
+  const replay = documentFacts(history, groupActions(history), '/work', 'en');
+  assert.equal(execCall(code).label, 'slides.md');
+  assert.deepEqual(replay.facts.at(-1)!.writes, ['slides.md']);
+  const latest = replay.documents.at(-1)!;
+  assert.equal(latest.path, 'slides.md');
+  assert.match(latest.content, /Keep this line/);
+  assert.match(latest.content, /# Slides/);
+  assert.doesNotMatch(latest.content, /Unrelated/);
 });
 
 test('labeling operations cannot put a locked root under another goal', () => {
