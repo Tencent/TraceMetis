@@ -664,14 +664,21 @@ test('document facts rebuild files, outlines and snapshots from Claude Code and 
     ];
   };
   const plan = '# 方案\n\n## 目标\n- 做 A\n- 做 B\n';
-  const windows = [
-    event('user-message', { text: '更新方案' }),
-    ...call('Write', { file_path: 'C:\\work\\docs\\PLAN.md', content: plan }, 'ok'),
-    ...call('Edit', { file_path: 'docs/PLAN.md', old_string: '做 B', new_string: '做 C' }, 'ok'),
-  ];
-  const updated = documentFacts(windows, groupActions(windows), 'C:\\work', 'zh');
-  assert.equal(updated.documents[0]!.path, 'docs/PLAN.md');
-  assert.equal(updated.documents[1]!.content, plan.replace('做 B', '做 C'));
+  for (const file_path of [
+    'docs/PLAN.md',
+    'docs\\PLAN.md',
+    '.\\docs\\PLAN.md',
+    'docs\\other\\..\\PLAN.md',
+  ]) {
+    const windows = [
+      event('user-message', { text: '更新方案' }),
+      ...call('Write', { file_path: 'C:\\work\\docs\\PLAN.md', content: plan }, 'ok'),
+      ...call('Edit', { file_path, old_string: '做 B', new_string: '做 C' }, 'ok'),
+    ];
+    const updated = documentFacts(windows, groupActions(windows), 'C:\\work', 'zh');
+    assert.equal(updated.documents[0]!.path, 'docs/PLAN.md');
+    assert.equal(updated.documents[1]!.content, plan.replace('做 B', '做 C'));
+  }
   const claude = [
     event('user-message', { text: '写一份方案' }),
     ...call('Write', { file_path: '/work/docs/PLAN.md', content: plan }, 'ok'),

@@ -310,7 +310,7 @@ export function relativeTo(path: string, root?: string) {
   const p = path === '~' || path.startsWith('~/') ? homedir() + path.slice(1) : path;
   if (!root) return p;
   if (/^(?:[a-z]:[\\/]|\\\\)/iu.test(root)) {
-    if (!win32.isAbsolute(p)) return p.replaceAll('\\', '/');
+    if (!win32.isAbsolute(p)) return win32.normalize(p).replaceAll('\\', '/');
     const rel = win32.relative(root, p);
     if (win32.isAbsolute(rel) || rel === '..' || rel.startsWith('..\\')) return p;
     return rel.replaceAll('\\', '/') || '.';
