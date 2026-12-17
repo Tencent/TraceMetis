@@ -1,5 +1,5 @@
 import { homedir } from 'node:os';
-import { posix } from 'node:path';
+import { posix, win32 } from 'node:path';
 import {
   splitLines as lines,
   type Action,
@@ -308,7 +308,14 @@ const REPORT_MIN = 200;
 
 export function relativeTo(path: string, root?: string) {
   const p = path === '~' || path.startsWith('~/') ? homedir() + path.slice(1) : path;
-  return root && p.startsWith(root) ? posix.relative(root, p) || '.' : p;
+  if (!root) return p;
+  if (/^(?:[a-z]:[\\/]|\\\\)/iu.test(root)) {
+    if (!win32.isAbsolute(p)) return win32.normalize(p).replaceAll('\\', '/');
+    const rel = win32.relative(root, p);
+    if (win32.isAbsolute(rel) || rel === '..' || rel.startsWith('..\\')) return p;
+    return rel.replaceAll('\\', '/') || '.';
+  }
+  return p.startsWith(root) ? posix.relative(root, p) || '.' : p;
 }
 
 // ---------- Codex ----------
