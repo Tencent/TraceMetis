@@ -760,11 +760,25 @@ test('document facts rebuild files, outlines and snapshots from Claude Code and 
   assert.equal(result.documents[0]!.path, 'slides.md');
   assert.equal(result.documents[0]!.content, '# Slides');
 
+  const mixed = [
+    'await tools.apply_patch("*** Begin Patch\\n*** Add File: a.md\\n+A\\n*** End Patch");',
+    'const patch = "*** Begin Patch\\n*** Add File: b.md\\n+B\\n*** End Patch";',
+    'await tools.apply_patch(patch);',
+  ].join('\n');
+  const mixedEvents = call('exec', mixed, 'Success');
+  const mixedResult = documentFacts(mixedEvents, groupActions(mixedEvents), '/work', 'en');
+  assert.deepEqual(mixedResult.facts[0]!.writes, ['a.md', 'b.md']);
+  assert.equal(execCall(mixed).label, 'a.md / b.md');
+
   const move = '*** Update File: draft.md\n*** Move to: slides.md\n@@\n-# Draft\n+# Slides';
   const code =
     'await tools.apply_patch(' +
     JSON.stringify('*** Begin Patch\n' + move + '\n*** End Patch') +
     ')';
+  const combined = call('exec', [code, mixed, code].join(';\n'), 'Success');
+  const combinedResult = documentFacts(combined, groupActions(combined), '/work', 'en');
+  assert.deepEqual(combinedResult.facts[0]!.writes, ['slides.md', 'a.md', 'b.md']);
+
   const history = [
     ...call('apply_patch', '*** Add File: slides.md\n+# Unrelated\n*** End Patch', 'Success'),
     ...call('apply_patch', '*** Delete File: slides.md\n*** End Patch', 'Success'),

@@ -363,21 +363,31 @@ function patchFiles(patch: string, root?: string) {
   return out;
 }
 
-function execPatches(code: string) {
-  return [...code.matchAll(PATCH_LITERAL)].map((m) => unquote(m[1]!));
+function execPatches(
+  code: string,
+  root: string | undefined,
+  writes: string[],
+  patch: (text: string) => void,
+) {
+  const fallback = (text: string) => {
+    for (const m of text.matchAll(PATCH_FILE))
+      if (m[1] !== 'Delete') writes.push(relativeTo(m[2]!.trim(), root));
+  };
+  let start = 0;
+  for (const m of code.matchAll(PATCH_LITERAL)) {
+    fallback(code.slice(start, m.index));
+    patch(unquote(m[1]!));
+    start = m.index + m[0].length;
+  }
+  fallback(code.slice(start));
 }
 
-function patchWrites(text: string, root?: string) {
-  const patches = execPatches(text);
-  if (patches.length)
-    return patches.flatMap((patch) =>
-      patchFiles(patch, root)
-        .filter((file) => file.op !== 'Delete')
-        .map((file) => file.path),
-    );
-  return [...text.matchAll(PATCH_FILE)]
-    .filter((m) => m[1] !== 'Delete')
-    .map((m) => relativeTo(m[2]!.trim(), root));
+function patchWrites(code: string, root?: string) {
+  const writes: string[] = [];
+  execPatches(code, root, writes, (patch) => {
+    for (const file of patchFiles(patch, root)) if (file.op !== 'Delete') writes.push(file.path);
+  });
+  return writes;
 }
 
 /** (path, content) of explicit Path(...).write_text('''...''') calls in inline Python. */
@@ -756,9 +766,7 @@ export function documentFacts(
         case 'exec': {
           const code = typeof call.input === 'string' ? call.input : '';
           const cmds = [...code.matchAll(NESTED_CMD)].map((m) => unquote(m[1]!));
-          const patches = execPatches(code);
-          if (patches.length) patches.forEach(patch);
-          else writes.push(...patchWrites(code, root));
+          execPatches(code, root, writes, patch);
           for (const c of cmds) {
             writes.push(...bashWrites(c).map(rel), ...pythonWrites(c, root).map(([p]) => p));
             reads.push(...bashReads(c).map(rel));
