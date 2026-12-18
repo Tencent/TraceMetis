@@ -72,14 +72,23 @@ export async function pingAgent(
   const started = Date.now();
   const timeout = AbortSignal.timeout(TIMEOUT_MS);
   const antigravity = choice.client === 'antigravity';
-  const effort = antigravity ? choice.effort : 'low';
+  const stageEffort = antigravity
+    ? choice.effort
+    : choice.client === 'pi' && choice.service
+      ? choice.effort && choice.effort !== 'off' && choice.effort !== 'none'
+        ? 'low'
+        : undefined
+      : undefined;
+  const fallbackEffort =
+    !antigravity && !(choice.client === 'pi' && choice.service) ? choice.effort : undefined;
   const limit = antigravity ? ANTIGRAVITY_OUTPUT_LIMIT : OUTPUT_LIMIT;
   const provider = new AnyAgentModelProvider({
     client: choice.client,
     role: 'labeler',
     services,
     ...(choice.service ? { service: choice.service } : {}),
-    ...(effort ? { effort } : {}),
+    ...(stageEffort ? { effort: stageEffort } : {}),
+    ...(fallbackEffort ? { fallbackEffort } : {}),
     ...(stateDirectory ? { stateDirectory } : {}),
     onResult: async (call) =>
       reportModelCall({
@@ -93,6 +102,7 @@ export async function pingAgent(
     const response = await provider.generate(
       {
         ...(choice.model !== undefined ? { model: choice.model } : {}),
+        ...(!antigravity ? { effort: 'low' } : {}),
         messages: [{ role: 'user', content: PROMPT }],
         maxOutputTokens: limit,
       },

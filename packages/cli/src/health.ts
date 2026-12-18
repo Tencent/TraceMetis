@@ -4,16 +4,41 @@ import { access, symlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listAgentModels, type AgentCall, type AgentClient } from '@tracemetis/model-anyagent';
-import { HostError, type HealthState } from '@tracemetis/web';
+import {
+  CLIENT_EFFORTS,
+  listAgentModels,
+  mergeModelChoices,
+  type AgentCall,
+  type AgentClient,
+  type ModelChoice,
+} from '@tracemetis/model-anyagent';
+import {
+  HostError,
+  type AgentModelsResult,
+  type AuthSource,
+  type HealthState,
+  type RuntimeState,
+} from '@tracemetis/web';
 import { AGENT_CLIENTS, type ProviderConfig } from './config.js';
 import { listModels, type AgentModelLister } from './config-editor.js';
+import {
+  parseCliHelpEfforts,
+  readClaudeLocalCatalog,
+  readCodexLocalCatalog,
+} from './harness-probe.js';
 
 /** Agents whose login the service shows. */
 export const HEALTH_AGENTS = AGENT_CLIENTS;
 export type HealthAgent = (typeof HEALTH_AGENTS)[number];
 
-export type Probe = { readonly state: HealthState; readonly detail: string };
+export type Probe = {
+  readonly state: HealthState;
+  readonly detail: string;
+  readonly runtime?: RuntimeState;
+  readonly authSource?: AuthSource;
+  readonly probeSource?: string;
+  readonly defaultModel?: string;
+};
 
 export interface HealthProbes {
   agent(client: HealthAgent): Promise<Probe>;
@@ -97,10 +122,25 @@ async function executable(file: string): Promise<boolean> {
   }
 }
 
+function commandNames(name: string): readonly string[] {
+  if (process.platform !== 'win32') return [name];
+  const exts = (process.env.PATHEXT || '.COM;.EXE;.BAT;.CMD')
+    .split(';')
+    .map((ext) => ext.trim())
+    .filter((ext) => ext.startsWith('.'));
+  return [...new Set([...exts.flatMap((ext) => [name + ext.toLowerCase(), name + ext]), name])];
+}
+
+async function executableIn(dir: string, name: string): Promise<boolean> {
+  for (const candidate of commandNames(name))
+    if (await executable(join(dir, candidate))) return true;
+  return false;
+}
+
 /** The PATH folder `name` runs from, if any. */
 async function pathFolder(name: string): Promise<string | undefined> {
   for (const dir of (process.env.PATH ?? '').split(delimiter))
-    if (dir && (await executable(join(dir, name)))) return dir;
+    if (dir && (await executableIn(dir, name))) return dir;
   return undefined;
 }
 
@@ -115,7 +155,7 @@ async function npmGlobalBin(): Promise<string | undefined> {
 /** Where npm installed `command` when no PATH folder has it. */
 async function offPath(command: string): Promise<string | undefined> {
   const bin = await npmGlobalBin();
-  return bin && (await executable(join(bin, command))) ? bin : undefined;
+  return bin && (await executableIn(bin, command)) ? bin : undefined;
 }
 
 /**
@@ -146,6 +186,8 @@ async function npmMissing(command: string): Promise<Probe> {
   const bin = await offPath(command);
   return {
     state: 'missing',
+    runtime: 'missing',
+    authSource: 'none',
     detail: bin
       ? `The ${command} command is installed in ${bin}, which is not on PATH`
       : `The ${command} command is not installed`,
@@ -160,8 +202,30 @@ const AUTH_METHODS: Record<string, string> = {
 /** Reads only local credentials; neither command calls a model. */
 async function agentLogin(client: HealthAgent): Promise<Probe> {
   if (client === 'claude') {
+    const { catalog } = await readClaudeLocalCatalog(null);
+    if (catalog.hasLocalAuth && catalog.authSource && catalog.authDetail) {
+      return {
+        state: 'ok',
+        runtime: 'ready',
+        authSource: catalog.authSource,
+        probeSource: catalog.authSource === 'local-config' ? '~/.claude/settings.json' : 'env',
+        ...(catalog.defaultModel ? { defaultModel: catalog.defaultModel } : {}),
+        detail: catalog.authDetail,
+      };
+    }
     const result = await run('claude', ['auth', 'status', '--json']);
-    if (result.missing) return npmMissing('claude');
+    if (result.missing) {
+      const bin = await offPath('claude');
+      return {
+        state: 'missing',
+        runtime: 'ready',
+        authSource: 'none',
+        probeSource: 'claude CLI',
+        detail: bin
+          ? `The claude command is installed in ${bin}, which is not on PATH`
+          : 'The claude command is not installed',
+      };
+    }
     let status: { loggedIn?: unknown; authMethod?: unknown } | undefined;
     try {
       status = JSON.parse(result.stdout) as typeof status;
@@ -169,25 +233,96 @@ async function agentLogin(client: HealthAgent): Promise<Probe> {
       status = undefined;
     }
     if (typeof status?.loggedIn !== 'boolean')
-      return { state: 'unknown', detail: 'claude auth status gave no answer' };
-    if (!status.loggedIn) return { state: 'down', detail: 'Not logged in; run claude auth login' };
+      return {
+        state: 'unknown',
+        runtime: 'ready',
+        probeSource: 'claude auth status',
+        detail: 'claude auth status gave no answer',
+      };
+    if (!status.loggedIn)
+      return {
+        state: 'down',
+        runtime: 'ready',
+        authSource: 'none',
+        probeSource: 'claude auth status',
+        detail: 'Not logged in; run claude auth login or configure ~/.claude/settings.json',
+      };
     const method = typeof status.authMethod === 'string' ? status.authMethod : '';
-    return { state: 'ok', detail: `Logged in (${AUTH_METHODS[method] ?? (method || 'login')})` };
+    return {
+      state: 'ok',
+      runtime: 'ready',
+      authSource: method === 'api_key' ? 'env' : 'official',
+      probeSource: 'claude auth status',
+      ...(catalog.defaultModel ? { defaultModel: catalog.defaultModel } : {}),
+      detail: `Logged in (${AUTH_METHODS[method] ?? (method || 'login')})`,
+    };
   }
   if (client === 'pi') return piLogin();
   if (client === 'cursor') return cursorLogin();
   if (client === 'codebuddy') return codebuddyLogin();
   if (client === 'antigravity') return antigravityLogin();
+  if (!(await pathFolder('codex'))) return npmMissing('codex');
+  const { catalog } = await readCodexLocalCatalog();
+  if (catalog.provider) {
+    const providerName = catalog.provider.name ?? catalog.provider.id;
+    if (catalog.provider.envKey && !process.env[catalog.provider.envKey]?.trim()) {
+      return {
+        state: 'down',
+        runtime: 'ready',
+        authSource: 'none',
+        probeSource: '~/.codex/config.toml',
+        detail: `Local provider "${providerName}" needs environment variable ${catalog.provider.envKey}`,
+      };
+    }
+    if (catalog.provider.requiresOpenaiAuth !== true) {
+      return {
+        state: 'ok',
+        runtime: 'ready',
+        authSource: 'local-config',
+        probeSource: '~/.codex/config.toml',
+        ...(catalog.defaultModel ? { defaultModel: catalog.defaultModel } : {}),
+        detail: `Configured via local provider (${providerName})`,
+      };
+    }
+  }
   const result = await run('codex', ['login', 'status']);
   if (result.missing) return npmMissing('codex');
   const said = (result.stdout + '\n' + result.stderr)
     .split('\n')
     .map((line) => line.trim())
     .find((line) => line && !line.startsWith('WARNING'));
-  if (result.code === 0) return { state: 'ok', detail: said ?? 'Logged in' };
+  if (result.code === 0)
+    return {
+      state: 'ok',
+      runtime: 'ready',
+      authSource: 'official',
+      probeSource: 'codex login status',
+      ...(catalog.defaultModel ? { defaultModel: catalog.defaultModel } : {}),
+      detail: said ?? 'Logged in',
+    };
+  if (process.env.OPENAI_API_KEY?.trim())
+    return {
+      state: 'ok',
+      runtime: 'ready',
+      authSource: 'env',
+      probeSource: 'env',
+      ...(catalog.defaultModel ? { defaultModel: catalog.defaultModel } : {}),
+      detail: 'Configured via OPENAI_API_KEY',
+    };
   if (result.code === null)
-    return { state: 'unknown', detail: 'codex login status gave no answer' };
-  return { state: 'down', detail: 'Not logged in; run codex login' };
+    return {
+      state: 'unknown',
+      runtime: 'ready',
+      probeSource: 'codex login status',
+      detail: 'codex login status gave no answer',
+    };
+  return {
+    state: 'down',
+    runtime: 'ready',
+    authSource: 'none',
+    probeSource: 'codex login status',
+    detail: 'Not logged in; run codex login or configure ~/.codex/config.toml',
+  };
 }
 
 const CURSOR_SOURCES: Record<string, string> = {
@@ -200,7 +335,13 @@ const CURSOR_SOURCES: Record<string, string> = {
 /** Asks Cursor whose the local credential is; no agent runs. The email is never shown. */
 async function cursorLogin(): Promise<Probe> {
   const bin = agentSdkBin();
-  if (!bin) return { state: 'missing', detail: 'The Cursor Agent SDK is not installed' };
+  if (!bin)
+    return {
+      state: 'missing',
+      runtime: 'missing',
+      authSource: 'none',
+      detail: 'The Cursor Agent SDK is not installed',
+    };
   const result = await run(process.execPath, [bin, 'whoami', '--json']);
   let answer: { credentialSource?: unknown; error?: { message?: unknown } } | undefined;
   try {
@@ -211,27 +352,75 @@ async function cursorLogin(): Promise<Probe> {
   if (result.code === 0 && typeof answer?.credentialSource === 'string')
     return {
       state: 'ok',
+      runtime: 'ready',
+      authSource: answer.credentialSource === 'env' ? 'env' : 'official',
+      probeSource: 'agent-sdk whoami',
       detail: `Signed in (${CURSOR_SOURCES[answer.credentialSource] ?? answer.credentialSource})`,
     };
   const said = `${String(answer?.error?.message ?? '')}\n${result.stderr}`;
   if (/not signed in/i.test(said))
-    return { state: 'down', detail: 'Not signed in; run npx agent-sdk login' };
+    return {
+      state: 'down',
+      runtime: 'ready',
+      authSource: 'none',
+      probeSource: 'agent-sdk whoami',
+      detail: 'Not signed in; run npx agent-sdk login',
+    };
   if (/did not authenticate/i.test(said))
-    return { state: 'down', detail: 'Cursor refused the stored credential; sign in again' };
-  return { state: 'unknown', detail: 'agent-sdk whoami gave no answer' };
+    return {
+      state: 'down',
+      runtime: 'ready',
+      authSource: 'none',
+      probeSource: 'agent-sdk whoami',
+      detail: 'Cursor refused the stored credential; sign in again',
+    };
+  return {
+    state: 'unknown',
+    runtime: 'ready',
+    probeSource: 'agent-sdk whoami',
+    detail: 'agent-sdk whoami gave no answer',
+  };
 }
+
+const concreteModel = (id: string | undefined): string | undefined =>
+  id && id !== 'default' ? id : undefined;
 
 /** Lists the models whose Pi providers have a login or key; no turn or network call runs. */
 async function piLogin(): Promise<Probe> {
   try {
     const models = await listAgentModels('pi', AbortSignal.timeout(CHECK_TIMEOUT_MS));
-    if (!models.length) return { state: 'down', detail: 'Not logged in; run pi and /login' };
-    return { state: 'ok', detail: `Logged in; lists ${models.length} models` };
+    if (!models.length)
+      return {
+        state: 'down',
+        runtime: 'ready',
+        authSource: 'none',
+        probeSource: 'pi SDK',
+        detail: 'Not logged in; run pi and /login',
+      };
+    const defaultModel = concreteModel(models.find((m) => m.isDefault)?.id);
+    return {
+      state: 'ok',
+      runtime: 'ready',
+      authSource: 'local-config',
+      probeSource: 'pi SDK',
+      ...(defaultModel ? { defaultModel } : {}),
+      detail: `Logged in; lists ${models.length} models`,
+    };
   } catch (error) {
     const code = (error as { code?: unknown }).code;
     if (code === 'SDK_UNAVAILABLE')
-      return { state: 'missing', detail: 'The Pi SDK is not installed' };
-    return { state: 'unknown', detail: 'Pi could not check its credentials' };
+      return {
+        state: 'missing',
+        runtime: 'missing',
+        authSource: 'none',
+        detail: 'The Pi SDK is not installed',
+      };
+    return {
+      state: 'unknown',
+      runtime: 'ready',
+      probeSource: 'pi SDK',
+      detail: 'Pi could not check its credentials',
+    };
   }
 }
 
@@ -239,15 +428,46 @@ async function piLogin(): Promise<Probe> {
 async function codebuddyLogin(): Promise<Probe> {
   try {
     const models = await listAgentModels('codebuddy', AbortSignal.timeout(CHECK_TIMEOUT_MS));
-    if (!models.length) return { state: 'down', detail: 'Not logged in; run codebuddy and /login' };
-    return { state: 'ok', detail: `Logged in; lists ${models.length} models` };
+    if (!models.length)
+      return {
+        state: 'down',
+        runtime: 'ready',
+        authSource: 'none',
+        probeSource: 'codebuddy SDK',
+        detail: 'Not logged in; run codebuddy and /login',
+      };
+    const defaultModel = concreteModel(models.find((m) => m.isDefault)?.id);
+    return {
+      state: 'ok',
+      runtime: 'ready',
+      authSource: process.env.CODEBUDDY_API_KEY?.trim() ? 'env' : 'official',
+      probeSource: 'codebuddy SDK',
+      ...(defaultModel ? { defaultModel } : {}),
+      detail: `Logged in; lists ${models.length} models`,
+    };
   } catch (error) {
     const code = (error as { code?: unknown }).code;
     if (code === 'SDK_UNAVAILABLE')
-      return { state: 'missing', detail: 'The CodeBuddy SDK is not installed' };
+      return {
+        state: 'missing',
+        runtime: 'missing',
+        authSource: 'none',
+        detail: 'The CodeBuddy SDK is not installed',
+      };
     if (code === 'AUTHENTICATION_REQUIRED')
-      return { state: 'down', detail: 'Not logged in; run codebuddy and /login' };
-    return { state: 'unknown', detail: 'CodeBuddy gave no answer' };
+      return {
+        state: 'down',
+        runtime: 'ready',
+        authSource: 'none',
+        probeSource: 'codebuddy SDK',
+        detail: 'Not logged in; run codebuddy and /login',
+      };
+    return {
+      state: 'unknown',
+      runtime: 'ready',
+      probeSource: 'codebuddy SDK',
+      detail: 'CodeBuddy gave no answer',
+    };
   }
 }
 
@@ -255,13 +475,38 @@ async function codebuddyLogin(): Promise<Probe> {
 async function antigravityLogin(): Promise<Probe> {
   try {
     const models = await listAgentModels('antigravity', AbortSignal.timeout(CHECK_TIMEOUT_MS));
-    return { state: 'ok', detail: `Signed in; lists ${models.length} models` };
+    const defaultModel = concreteModel(models.find((m) => m.isDefault)?.id);
+    return {
+      state: 'ok',
+      runtime: 'ready',
+      authSource: 'official',
+      probeSource: 'agy models',
+      ...(defaultModel ? { defaultModel } : {}),
+      detail: `Signed in; lists ${models.length} models`,
+    };
   } catch (error) {
     const code = (error as { code?: unknown }).code;
     if (code === 'SDK_UNAVAILABLE')
-      return { state: 'missing', detail: 'The agy command is not installed' };
-    if (code === 'BACKEND_FAILED') return { state: 'down', detail: 'Not signed in; run agy' };
-    return { state: 'unknown', detail: 'agy models gave no answer' };
+      return {
+        state: 'missing',
+        runtime: 'missing',
+        authSource: 'none',
+        detail: 'The agy command is not installed',
+      };
+    if (code === 'BACKEND_FAILED')
+      return {
+        state: 'down',
+        runtime: 'ready',
+        authSource: 'none',
+        probeSource: 'agy models',
+        detail: 'Not signed in; run agy',
+      };
+    return {
+      state: 'unknown',
+      runtime: 'ready',
+      probeSource: 'agy models',
+      detail: 'agy models gave no answer',
+    };
   }
 }
 
@@ -289,9 +534,131 @@ export async function cursorAccountModels(): Promise<unknown> {
   return sdk.Cursor.models.list({ apiKey: key.apiKey });
 }
 
-/** Asks the agents themselves, as an analysis on their own logins would set them up. */
-export const listOwnModels: AgentModelLister = (client, signal) =>
-  listAgentModels(client, signal, { cursorModels: cursorAccountModels });
+const MODEL_CACHE_TTL_MS = 60_000;
+const modelCatalogCache = new Map<
+  AgentClient,
+  { readonly cachedAt: number; readonly result: AgentModelsResult }
+>();
+
+export function clearAgentModelCache(client?: AgentClient): void {
+  if (client) modelCatalogCache.delete(client);
+  else modelCatalogCache.clear();
+}
+
+/**
+ * Asks the agents themselves and their native local configuration for models and supported
+ * reasoning efforts. Results are cached briefly unless `refresh` is set.
+ */
+export const listOwnModels: AgentModelLister = async (client, signal, options = {}) => {
+  const cached = modelCatalogCache.get(client);
+  if (!options.refresh && cached && Date.now() - cached.cachedAt < MODEL_CACHE_TTL_MS) {
+    return cached.result;
+  }
+  let result: AgentModelsResult;
+  if (client === 'codex') {
+    const [{ catalog, hasConfigFile }, live] = await Promise.all([
+      readCodexLocalCatalog(),
+      listAgentModels('codex', signal).then(
+        (models) => ({ ok: true as const, models }),
+        (error: unknown) => ({ ok: false as const, error }),
+      ),
+    ]);
+    if (!live.ok && !catalog.models.length) throw live.error;
+    const models = mergeModelChoices(
+      live.ok ? live.models : [],
+      catalog.models,
+      catalog.defaultModel,
+      catalog.defaultEfforts,
+      catalog.defaultEffort,
+    );
+    const defaultModel = concreteModel(catalog.defaultModel ?? models.find((m) => m.isDefault)?.id);
+    const sources = [
+      live.ok ? 'codex app-server' : undefined,
+      hasConfigFile ? '~/.codex/config.toml' : undefined,
+      catalog.catalogPath ? catalog.catalogPath.split(/[\\/]/).pop() : undefined,
+    ].filter(Boolean);
+    result = {
+      models,
+      ...(defaultModel ? { defaultModel } : {}),
+      defaultEfforts: catalog.defaultEfforts,
+      source: sources.join(' + ') || 'codex',
+    };
+  } else if (client === 'claude') {
+    const helpRes = await run('claude', ['--help']);
+    const [{ catalog, hasSettingsFile }, live] = await Promise.all([
+      readClaudeLocalCatalog(helpRes.code === 0 ? helpRes.stdout : null),
+      listAgentModels('claude', signal).then(
+        (models) => ({ ok: true as const, models }),
+        (error: unknown) => ({ ok: false as const, error }),
+      ),
+    ]);
+    if (!live.ok && !catalog.models.length && !catalog.hasLocalAuth) throw live.error;
+    const fallbackAliases: ModelChoice[] =
+      !live.ok && (hasSettingsFile || catalog.hasLocalAuth)
+        ? [
+            { id: 'opus', name: 'Claude Opus', supportedEfforts: catalog.defaultEfforts },
+            { id: 'sonnet', name: 'Claude Sonnet', supportedEfforts: catalog.defaultEfforts },
+            { id: 'haiku', name: 'Claude Haiku', supportedEfforts: catalog.defaultEfforts },
+          ]
+        : [];
+    const models = mergeModelChoices(
+      live.ok ? live.models : [],
+      [...catalog.models, ...fallbackAliases],
+      catalog.defaultModel,
+      catalog.defaultEfforts,
+      catalog.defaultEffort,
+    );
+    const defaultModel = concreteModel(
+      catalog.defaultModel ?? models.find((m) => m.isDefault && m.id !== 'default')?.id,
+    );
+    const sources = [
+      live.ok ? 'claude SDK' : undefined,
+      hasSettingsFile ? '~/.claude/settings.json' : undefined,
+    ].filter(Boolean);
+    result = {
+      models,
+      ...(defaultModel ? { defaultModel } : {}),
+      defaultEfforts: catalog.defaultEfforts,
+      source: sources.join(' + ') || 'claude',
+    };
+  } else if (client === 'antigravity') {
+    const [models, helpRes] = await Promise.all([
+      listAgentModels('antigravity', signal),
+      run('agy', ['--help']),
+    ]);
+    const defaultEfforts = parseCliHelpEfforts(
+      helpRes.code === 0 ? helpRes.stdout : null,
+      CLIENT_EFFORTS.antigravity,
+    );
+    result = {
+      models: models.map((item) => ({
+        ...item,
+        ...(item.supportedEfforts === undefined && !item.effortEmbedded
+          ? { supportedEfforts: defaultEfforts }
+          : {}),
+      })),
+      defaultEfforts,
+      source: 'agy models',
+    };
+  } else {
+    const models = await listAgentModels(client, signal, { cursorModels: cursorAccountModels });
+    const defaultEfforts = CLIENT_EFFORTS[client];
+    const defaultModel = concreteModel(models.find((m) => m.isDefault)?.id);
+    result = {
+      models: models.map((item) => ({
+        ...item,
+        ...(item.supportedEfforts === undefined && !item.effortEmbedded
+          ? { supportedEfforts: defaultEfforts }
+          : {}),
+      })),
+      ...(defaultModel ? { defaultModel } : {}),
+      defaultEfforts,
+      source: `${client} SDK`,
+    };
+  }
+  modelCatalogCache.set(client, { cachedAt: Date.now(), result });
+  return result;
+};
 
 /** Lists the provider's models: no tokens are spent, and the key is never shown. */
 async function providerReach(provider: ProviderConfig): Promise<Probe> {

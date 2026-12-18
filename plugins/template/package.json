@@ -1,6 +1,6 @@
 {
   "name": "@tracemetis/plugin-template",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "private": true,
   "type": "module",
   "description": "Compile-checked plugin authoring template; not a working check.",
@@ -21,7 +21,7 @@
     }
   },
   "dependencies": {
-    "@tracemetis/core": "1.0.6",
-    "@tracemetis/plugin-sdk": "1.0.6"
+    "@tracemetis/core": "1.0.7",
+    "@tracemetis/plugin-sdk": "1.0.7"
   }
 }

@@ -13,14 +13,21 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   AnyAgentModelProvider,
+  effortForClient,
   parseServices,
   validateServiceBindings,
   type AgentCall,
   type AgentClient,
 } from '@tracemetis/model-anyagent';
-import { FileSessionStore, type AgentAdapter, type AdapterContext } from '@tracemetis/anyagent';
+import {
+  CodexAdapter,
+  FileSessionStore,
+  type AgentAdapter,
+  type AdapterContext,
+} from '@tracemetis/anyagent';
 import type { ModelRequest, RunContext } from '@tracemetis/core';
 import { claudeAdapter } from '../plugins/model-anyagent/dist/claude.js';
 import { codebuddyAdapter } from '../plugins/model-anyagent/dist/codebuddy.js';
@@ -858,4 +865,64 @@ test('different backends and concurrent providers never share session directorie
     }),
   );
   assert.equal(new Set(workspaces).size, clients.length);
+});
+
+test('effortForClient maps extended reasoning levels to each backend', () => {
+  assert.equal(effortForClient('codex', 'xhigh'), 'xhigh');
+  assert.equal(effortForClient('codex', 'ultra'), 'ultra');
+  assert.equal(effortForClient('codex', 'off'), 'none');
+  assert.equal(effortForClient('pi', 'none'), 'off');
+  assert.equal(effortForClient('pi', 'xhigh'), 'xhigh');
+  assert.equal(effortForClient('claude', 'max'), 'max');
+  assert.equal(effortForClient('claude', 'ultra'), undefined);
+  assert.equal(effortForClient('cursor', 'high'), undefined);
+});
+
+test('AnyAgentModelProvider Codex labelling falls back or omits unsupported pipeline effort', async (t) => {
+  const stateDirectory = await storage(t);
+  const fixture = fileURLToPath(new URL('./fixtures/anyagent/codex-server.mjs', import.meta.url));
+  const readTurns = async (file: string) =>
+    (await readFile(file, 'utf8'))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const runLabel = async (scenario: string, logFile: string, override?: 'medium') => {
+    const provider = new AnyAgentModelProvider({
+      client: 'codex',
+      role: 'labeler',
+      ...(override ? { effort: override } : {}),
+      stateDirectory,
+      adapter: (effort) =>
+        new CodexAdapter({
+          command: process.execPath,
+          args: [fixture],
+          env: {
+            ...process.env,
+            CODEX_HOME: join(stateDirectory, `home-${scenario}`),
+            FIXTURE_SCENARIO: scenario,
+            FIXTURE_LOG: logFile,
+          },
+          effort,
+        }),
+    });
+    t.after(() => provider.close());
+    await provider.generate({ ...request, model: undefined, effort: 'high' }, ctx);
+  };
+
+  // Without defaultReasoningEffort: pipeline's high is omitted, explicit medium is sent.
+  const noDefaultLog = join(stateDirectory, 'turns-no-default.jsonl');
+  await runLabel('medium-only-no-default', noDefaultLog);
+  await runLabel('medium-only-no-default', noDefaultLog, 'medium');
+  const noDefaultTurns = await readTurns(noDefaultLog);
+  assert.equal(noDefaultTurns.length, 2);
+  assert.equal('effort' in noDefaultTurns[0]!, false);
+  assert.equal(noDefaultTurns[1]!.effort, 'medium');
+
+  // With defaultReasoningEffort: 'medium': pipeline's high falls back to 'medium'.
+  const withDefaultLog = join(stateDirectory, 'turns-with-default.jsonl');
+  await runLabel('medium-only', withDefaultLog);
+  assert.deepEqual(
+    (await readTurns(withDefaultLog)).map((turn) => turn.effort),
+    ['medium'],
+  );
 });

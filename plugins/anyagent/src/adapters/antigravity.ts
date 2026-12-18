@@ -14,7 +14,8 @@ import type {
 import { AnyAgentError, abortable, object, string } from '../core/errors.js';
 import { checkOptions } from './shared.js';
 
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORTS = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+const EMBEDDED_EFFORT = /-(none|low|medium|high|xhigh|max)$/i;
 
 /** `agy` on the PATH, else where its installer puts it. */
 async function locate(): Promise<string> {
@@ -119,7 +120,12 @@ export class AntigravityAdapter implements AgentAdapter {
         const [id, name] = line.split('\t').map((s) => s.trim());
         if (!id || name === undefined || seen.has(id)) continue;
         seen.add(id);
-        models.push({ id, ...(name && name !== id ? { name } : {}) });
+        const embedded = EMBEDDED_EFFORT.test(id);
+        models.push({
+          id,
+          ...(name && name !== id ? { name } : {}),
+          ...(embedded ? { effortEmbedded: true, supportedEfforts: [] } : {}),
+        });
       }
       return models;
     } finally {

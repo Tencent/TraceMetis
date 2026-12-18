@@ -1,6 +1,6 @@
 {
   "name": "@tracemetis/plugin-sdk",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "type": "module",
   "description": "Typed extension points and explicit plugin lifecycle contracts.",
   "license": "MIT",
@@ -29,7 +29,7 @@
     }
   },
   "dependencies": {
-    "@tracemetis/core": "1.0.6"
+    "@tracemetis/core": "1.0.7"
   },
   "publishConfig": {
     "access": "public"
