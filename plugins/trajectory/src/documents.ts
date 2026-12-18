@@ -348,32 +348,53 @@ function unquote(literal: string): string {
     });
 }
 
-/** (op, path, content) of each file in an apply_patch text. */
-function patchFiles(patch: string, root?: string): ['write' | 'edit', string, string][] {
-  const out: ['write' | 'edit', string, string][] = [];
+function patchFiles(patch: string, root?: string) {
+  const out = [];
   const parts = patch.split(/^\*\*\* (Add|Update|Delete) File: ([^\n]+)\n/mu);
   for (let i = 1; i + 2 < parts.length; i += 3) {
     const op = parts[i]!,
       p = relativeTo(parts[i + 1]!.trim(), root),
       body = parts[i + 2]!;
-    if (op === 'Delete') continue;
+    const move = op === 'Update' ? /^\*\*\* Move to: ([^\n]+)\n/u.exec(body) : null;
+    const path = move ? relativeTo(move[1]!.trim(), root) : p;
     const kept: string[] = [];
-    for (const ln of body.split('\n')) {
+    for (const ln of body.slice(move?.[0].length ?? 0).split('\n')) {
       if (ln.startsWith('*** ')) break;
       if (op === 'Add') kept.push(ln.startsWith('+') ? ln.slice(1) : ln);
       else if ((ln.startsWith('+') && !ln.startsWith('+++')) || ln.startsWith(' '))
         kept.push(ln.slice(1));
     }
     const text = kept.join('\n').trim();
-    if (text) out.push([op === 'Add' ? 'write' : 'edit', p, text]);
+    out.push({ op, source: p, path, text });
   }
   return out;
 }
 
-function patchWrites(text: string, root?: string) {
-  return [...text.matchAll(PATCH_FILE)]
-    .filter((m) => m[1] !== 'Delete')
-    .map((m) => relativeTo(m[2]!.trim(), root));
+function execPatches(
+  code: string,
+  root: string | undefined,
+  writes: string[],
+  patch: (text: string) => void,
+) {
+  const fallback = (text: string) => {
+    for (const m of text.matchAll(PATCH_FILE))
+      if (m[1] !== 'Delete') writes.push(relativeTo(m[2]!.trim(), root));
+  };
+  let start = 0;
+  for (const m of code.matchAll(PATCH_LITERAL)) {
+    fallback(code.slice(start, m.index));
+    patch(unquote(m[1]!));
+    start = m.index + m[0].length;
+  }
+  fallback(code.slice(start));
+}
+
+function patchWrites(code: string, root?: string) {
+  const writes: string[] = [];
+  execPatches(code, root, writes, (patch) => {
+    for (const file of patchFiles(patch, root)) if (file.op !== 'Delete') writes.push(file.path);
+  });
+  return writes;
 }
 
 /** (path, content) of explicit Path(...).write_text('''...''') calls in inline Python. */
@@ -584,10 +605,21 @@ export function documentFacts(
         if (r.length && output) note(tracker.read(n, r, output));
       };
       const patch = (text: string) => {
-        writes.push(...patchWrites(text, root));
-        if (call.failed) return;
-        for (const [op, p, body] of patchFiles(text, root))
-          note(tracker.write(n, p, body, op === 'edit'));
+        for (const { op, source, path, text: body } of patchFiles(text, root)) {
+          if (op !== 'Delete') writes.push(path);
+          if (call.failed) continue;
+          if (op === 'Delete') {
+            tracker.latest.delete(source);
+            continue;
+          }
+          if (source !== path) {
+            const previous = tracker.latest.get(source);
+            tracker.latest.delete(source);
+            if (previous === undefined) tracker.latest.delete(path);
+            else tracker.latest.set(path, previous);
+          }
+          if (body) note(tracker.write(n, path, body, op === 'Update'));
+        }
       };
       // Cursor names the file `path`; Claude Code `file_path`.
       const path = string(input.file_path) ?? string(input.notebook_path) ?? string(input.path);
@@ -741,15 +773,12 @@ export function documentFacts(
         case 'exec': {
           const code = typeof call.input === 'string' ? call.input : '';
           const cmds = [...code.matchAll(NESTED_CMD)].map((m) => unquote(m[1]!));
-          writes.push(...patchWrites(code, root));
+          execPatches(code, root, writes, patch);
           for (const c of cmds) {
             writes.push(...bashWrites(c).map(rel), ...pythonWrites(c, root).map(([p]) => p));
             reads.push(...bashReads(c).map(rel));
           }
           if (call.failed) break;
-          for (const m of code.matchAll(PATCH_LITERAL))
-            for (const [op, p, body] of patchFiles(unquote(m[1]!), root))
-              note(tracker.write(n, p, body, op === 'edit'));
           for (const c of cmds) {
             for (const [p, body] of pythonWrites(c, root)) note(tracker.write(n, p, body));
             for (const [p, body] of heredocWrites(c)) note(tracker.write(n, p, body));
