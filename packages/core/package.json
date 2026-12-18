@@ -1,6 +1,6 @@
 {
   "name": "@tracemetis/core",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "type": "module",
   "description": "Framework-independent analysis ports and pipeline contracts.",
   "license": "MIT",
@@ -30,7 +30,7 @@
     }
   },
   "dependencies": {
-    "@tracemetis/contracts": "1.0.6"
+    "@tracemetis/contracts": "1.0.7"
   },
   "publishConfig": {
     "access": "public"
