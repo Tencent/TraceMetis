@@ -296,6 +296,19 @@ test('a completed tree can continue after an append that extends its last action
   assert.ok(f.model.labels.at(-1)!.from > f.model.labels.at(-1)!.to);
 });
 
+test('a whitespace-only tail leaves the cursor unchanged and allows finalization', async (t) => {
+  const f = await fixture(t);
+  await writeFile(f.file, jsonl([message(1)]));
+  const run = await f.open();
+  const before = await run.update();
+  await appendFile(f.file, ' \t');
+
+  const final = await run.update(true);
+  assert.equal(final.checkpoint.cursor, before.checkpoint.cursor);
+  assert.equal(final.checkpoint.pendingRecord, false);
+  assert.equal(final.checkpoint.finished, true);
+});
+
 test('incomplete trailing UTF-8 and JSON stay buffered and prevent finalization', async (t) => {
   const f = await fixture(t);
   const row = message(1);

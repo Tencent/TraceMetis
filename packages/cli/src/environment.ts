@@ -19,7 +19,10 @@ const DENIED = ['EACCES', 'EPERM', 'EROFS'];
  */
 export function environmentFailure(message: string, workDirectory: string): boolean {
   if (message.includes(SAFE_DELETE_MARKER) || message.startsWith('ENOSPC:')) return true;
-  return DENIED.some((code) => message.startsWith(code + ':')) && message.includes(workDirectory);
+  return (
+    DENIED.some((code) => message.startsWith(code + ':')) &&
+    (message.includes(workDirectory) || message.endsWith(', fsync'))
+  );
 }
 
 function host(env: NodeJS.ProcessEnv): string | undefined {

@@ -211,7 +211,7 @@
   "sessions.list.subagentsTitle": "包含由其他智能体启动的会话",
   "sessions.list.tokens": "输入 {input} · 输出 {output} token",
   "sessions.list.unfold": "展开这些会话",
-  "sessions.list.unreadable": " · {n} 个无法读取",
+  "sessions.list.unreadable": " · {n} 个转换失败",
   "sessions.list.writtenRecently": "最近 10 分钟内有写入",
   "sessions.sources.add": "添加文件夹",
   "sessions.sources.addTitle": "添加存放 {name} 会话日志的文件夹",

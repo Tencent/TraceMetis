@@ -148,6 +148,26 @@ test('sessions an earlier version marked with a guarded deletion are converted a
   assert.ok(again.list().every((entry) => !entry.error));
 });
 
+test('sessions an earlier version marked with a directory fsync EPERM are converted again', async (t) => {
+  const root = await temporary(t);
+  const workDirectory = join(root, 'work');
+  const claude = await sessions(root, 2);
+  const first = await library(t, workDirectory, claude);
+  assert.equal((await first.scanAndWait()).state, 'done');
+  await first.close();
+  const index = join(workDirectory, 'sessions', 'index.json');
+  const saved = JSON.parse(await readFile(index, 'utf8')) as { sessions: { error?: string }[] };
+  for (const entry of saved.sessions) entry.error = 'EPERM: operation not permitted, fsync';
+  await writeFile(index, JSON.stringify(saved));
+
+  const again = await library(t, workDirectory, claude);
+  assert.equal(again.list().filter((entry) => entry.error).length, 2);
+  const progress = await again.scanAndWait();
+  assert.equal(progress.state, 'done', progress.error);
+  assert.equal(progress.converted, 2);
+  assert.ok(again.list().every((entry) => !entry.error));
+});
+
 test('locks are taken over from ended runs and a lock that cannot be removed does not fail the run', async (t) => {
   const root = await temporary(t);
   const lock = join(root, '.running');
@@ -186,8 +206,11 @@ test('failures of the computer are told apart from failures of one log', () => {
   const work = '/home/a/.tracemetis';
   assert.ok(environmentFailure('[safe-delete][SAFE_DELETE_BULK_CONFIRM_REQUIRED] {}', work));
   assert.ok(environmentFailure(`EPERM: operation not permitted, mkdir '${work}/runs/x'`, work));
+  assert.ok(environmentFailure('EPERM: operation not permitted, fsync', work));
+  assert.ok(environmentFailure('EROFS: read-only file system, fsync', work));
   assert.ok(environmentFailure('ENOSPC: no space left on device, write', work));
   assert.ok(!environmentFailure("EACCES: permission denied, open '/logs/s.jsonl'", work));
+  assert.ok(!environmentFailure("EPERM: operation not permitted, open '/logs/fsync'", work));
   assert.ok(!environmentFailure('Unexpected token } in JSON at position 4', work));
 });
 
