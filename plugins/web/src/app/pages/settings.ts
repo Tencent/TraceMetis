@@ -627,13 +627,21 @@ export function openSettings(ctx: AppContext, section?: string) {
    * control loses focus would scroll the shorter page.
    */
   let agentsHolder = h('div');
+  const agentHealthSig = () =>
+    ctx.state.health
+      .filter((e) => e.kind === 'agent')
+      .map((e) => `${e.id}:${e.state}:${e.runtime ?? ''}`)
+      .join('|');
+  let lastAgentHealthSig = '';
   function renderAgents() {
     if (!draft || !view) return;
     const d = draft;
+    lastAgentHealthSig = agentHealthSig();
     agents = agentTable({
       view,
       rows: d,
       providers: providerNames,
+      health: ctx.state.health,
       discoveries: found,
       fallback: (stage) =>
         stage
@@ -1134,7 +1142,11 @@ export function openSettings(ctx: AppContext, section?: string) {
   window.addEventListener('beforeunload', beforeUnload);
   const off = ctx.on((event) => {
     if (event.type === 'config') void refresh();
-    if (event.type === 'health') renderProviders();
+    if (event.type === 'health') {
+      renderProviders();
+      if (agentHealthSig() !== lastAgentHealthSig && !agentsHolder.contains(document.activeElement))
+        renderAgents();
+    }
     if (event.type === 'state') update();
   });
   const dialog = modal(

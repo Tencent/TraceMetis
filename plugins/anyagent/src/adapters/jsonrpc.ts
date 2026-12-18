@@ -33,6 +33,12 @@ export class JsonRpcProcess {
       }
     });
     this.process.on('error', (error) => this.fail(error));
+    this.process.stdin.on('error', (error) => {
+      const code = (error as NodeJS.ErrnoException).code;
+      // The child can exit before reading a write; `close` reports the exit code and stderr.
+      if (code === 'EPIPE' || code === 'ERR_STREAM_DESTROYED') return;
+      this.fail(error);
+    });
     this.ended = new Promise((resolve) =>
       this.process.once('close', (code, signal) => {
         lines.close();

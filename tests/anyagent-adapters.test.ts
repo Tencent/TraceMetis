@@ -1,8 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { AnyAgent, ClaudeAdapter, CodexAdapter, FileSessionStore } from '@tracemetis/anyagent';
+import {
+  AnyAgent,
+  ClaudeAdapter,
+  CodexAdapter,
+  FileSessionStore,
+  mergeModelChoices,
+  type ModelChoice,
+} from '@tracemetis/anyagent';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { collect, temporary } from './anyagent-helpers.ts';
 
@@ -161,4 +169,109 @@ test('Claude scopes environment overrides to each SDK child and resumes from dur
     JSON.stringify({ ...process.env }) === JSON.stringify(before),
     'parent environment changed',
   );
+});
+
+test('local efforts fill missing capabilities but preserve an explicit empty list', () => {
+  const local = { id: 'limited', supportedEfforts: ['medium'] };
+  const merged = (live: ModelChoice) =>
+    mergeModelChoices([live], [local], 'limited', ['low', 'high'])[0]!.supportedEfforts;
+  assert.deepEqual(merged({ id: 'limited', supportedEfforts: [] }), []);
+  assert.deepEqual(merged({ id: 'limited', supportedEfforts: ['low'] }), ['low']);
+  assert.deepEqual(merged({ id: 'limited' }), ['medium']);
+});
+
+test('Codex respects model-specific effort capabilities in turn/start payloads', async (t) => {
+  const workspace = await temporary(t);
+  const runScenario = async (
+    scenario: string,
+    turns: readonly { prompt: string; effort?: string; fallback?: string }[],
+    config?: string,
+  ) => {
+    const logFile = join(workspace, `${scenario}.jsonl`);
+    const codexHome = join(workspace, `home-${scenario}`);
+    if (config) {
+      await mkdir(codexHome);
+      await writeFile(join(codexHome, 'config.toml'), config);
+    }
+    let requestedEffort: string | undefined;
+    let fallbackEffort: string | undefined;
+    const adapter = new CodexAdapter({
+      command: process.execPath,
+      args: [fixture],
+      env: {
+        ...process.env,
+        CODEX_HOME: codexHome,
+        FIXTURE_SCENARIO: scenario,
+        FIXTURE_LOG: logFile,
+      },
+      effort: () => requestedEffort,
+      fallbackEffort: () => fallbackEffort,
+    });
+    const discovered = await adapter.listModels(AbortSignal.timeout(10_000));
+    const runtime = new AnyAgent({ adapters: [adapter] });
+    try {
+      const session = await runtime.createSession(
+        { name: 'labeler', instructions: 'Label' },
+        { backend: 'codex', workspace },
+      );
+      for (const turn of turns) {
+        requestedEffort = turn.effort;
+        fallbackEffort = turn.fallback;
+        assert.equal((await session.start(turn.prompt).result()).status, 'completed');
+      }
+    } finally {
+      await runtime.close();
+    }
+    const payloads = (await readFile(logFile, 'utf8'))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    return { discovered, payloads };
+  };
+
+  // With defaultReasoningEffort: 'medium', unsupported 'high'/'low' fall back to 'medium'.
+  const withDefault = await runScenario('medium-only', [
+    { prompt: 'Label 1', effort: 'high' },
+    { prompt: 'Label 2', effort: 'medium' },
+    { prompt: 'Ping', effort: 'low' },
+  ]);
+  assert.deepEqual(withDefault.discovered, [
+    {
+      id: 'codex-medium',
+      name: 'Codex Medium',
+      isDefault: true,
+      supportedEfforts: ['medium'],
+      defaultEffort: 'medium',
+    },
+  ]);
+  assert.deepEqual(
+    withDefault.payloads.map((p) => p.effort),
+    ['medium', 'medium', 'medium'],
+  );
+
+  // Without defaultReasoningEffort, unsupported efforts fall back to fallbackEffort or omit effort.
+  const noDefault = await runScenario('medium-only-no-default', [
+    { prompt: 'Label 1', effort: 'high' },
+    { prompt: 'Label 2', effort: 'medium' },
+    { prompt: 'Ping configured', effort: 'low', fallback: 'medium' },
+    { prompt: 'Ping default', effort: 'low' },
+  ]);
+  assert.equal('effort' in noDefault.payloads[0]!, false);
+  assert.equal(noDefault.payloads[1]!.effort, 'medium');
+  assert.equal(noDefault.payloads[2]!.effort, 'medium');
+  assert.equal('effort' in noDefault.payloads[3]!, false);
+
+  // Naming a default model locally must not enable efforts the server explicitly rules out.
+  const noEffort = await runScenario(
+    'no-effort',
+    [
+      { prompt: 'Ping', effort: 'low', fallback: 'medium' },
+      { prompt: 'Label', effort: 'high' },
+      { prompt: 'Explicit override', effort: 'medium' },
+    ],
+    'model = "resolved"\n',
+  );
+  assert.deepEqual(noEffort.discovered[0]!.supportedEfforts, []);
+  assert.equal(noEffort.payloads.length, 3);
+  for (const payload of noEffort.payloads) assert.equal('effort' in payload, false);
 });

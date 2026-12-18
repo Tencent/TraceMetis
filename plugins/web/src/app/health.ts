@@ -2,7 +2,10 @@ import type { HealthEntry, HealthTarget } from '../shared/protocol.js';
 import { api, type Connection } from './api.js';
 import type { AppContext } from './app.js';
 import { h, relative, toast, type Child } from './dom.js';
+import { overallStatus, type Status } from './health-status.js';
 import { t, type MessageKey } from './i18n.js';
+
+export { overallStatus, type Status };
 
 const AGENT_LABELS: Readonly<Record<string, string>> = {
   claude: 'Claude Code',
@@ -26,8 +29,13 @@ const STATE_KEYS: Readonly<
 };
 
 /** The state of an agent login or a provider, in lower case as it reads inside a sentence. */
-const stateText = (e: Pick<HealthEntry, 'state' | 'kind'>) =>
-  t(STATE_KEYS[e.state][e.kind === 'agent' ? 0 : 1]);
+const stateText = (e: Pick<HealthEntry, 'state' | 'kind' | 'authSource'>) => {
+  if (e.kind === 'agent' && e.state === 'ok') {
+    if (e.authSource === 'local-config') return t('shell.health.agent.okLocal');
+    if (e.authSource === 'env') return t('shell.health.agent.okEnv');
+  }
+  return t(STATE_KEYS[e.state][e.kind === 'agent' ? 0 : 1]);
+};
 
 export const healthLabel = (e: HealthTarget) =>
   e.kind === 'agent' ? (AGENT_LABELS[e.id] ?? e.id) : e.id;
@@ -110,26 +118,6 @@ export function agentAction(
 /** Rechecks every agent and provider. */
 export function recheckAll() {
   void api.post('/api/health', {}).catch((error: Error) => toast(error.message, 'error'));
-}
-
-export type Status = { readonly label: string; readonly light: string };
-
-/**
- * One status for the header: connected once the service answers and an agent login or a
- * provider works; `No model access` while the service answers but nothing can call a model.
- * Without `entries`, as in the temporary viewer, only the service counts.
- */
-export function overallStatus(
-  connection: Connection,
-  entries: readonly HealthEntry[] | undefined,
-): Status {
-  if (connection === 'unauthorized') return { label: t('shell.status.expired'), light: 'down' };
-  if (connection === 'offline') return { label: t('shell.status.disconnected'), light: 'down' };
-  if (!entries || entries.some((e) => e.state === 'ok'))
-    return { label: t('shell.status.connected'), light: 'ok' };
-  if (!entries.length || entries.some((e) => e.state === 'checking'))
-    return { label: t('shell.status.checking'), light: 'checking' };
-  return { label: t('shell.status.noModel'), light: 'warn' };
 }
 
 /** The header status's tooltip: the service, then each agent login and provider. */

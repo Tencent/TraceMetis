@@ -1,9 +1,15 @@
+import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import assert from 'node:assert/strict';
 import process from 'node:process';
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\n');
 const notify = (method, params) => send({ method, params });
 const scenario = process.env.FIXTURE_SCENARIO ?? 'text';
+const logPath = process.env.FIXTURE_LOG;
+const mediumOnly =
+  scenario === 'medium-only' ||
+  scenario === 'medium-only-no-default' ||
+  scenario === 'empty-list-medium-only';
 const threadId = 'thread-fixture';
 const turnId = 'turn-fixture';
 const lines = createInterface({ input: process.stdin });
@@ -14,7 +20,34 @@ lines.on('line', (line) => {
     if (message.method === 'initialize')
       return send({ id: message.id, result: { userAgent: 'fixture' } });
     if (message.method === 'initialized') return;
-    if (message.method === 'model/list')
+    if (message.method === 'model/list') {
+      if (scenario === 'empty-list-medium-only')
+        return send({ id: message.id, result: { data: [], nextCursor: null } });
+      if (scenario === 'no-effort')
+        return send({
+          id: message.id,
+          result: {
+            data: [{ model: 'resolved', isDefault: true, supportedReasoningEfforts: [] }],
+            nextCursor: null,
+          },
+        });
+      if (mediumOnly)
+        return send({
+          id: message.id,
+          result: {
+            data: [
+              {
+                id: 'codex-medium',
+                model: 'codex-medium',
+                displayName: 'Codex Medium',
+                isDefault: true,
+                supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],
+                ...(scenario === 'medium-only' ? { defaultReasoningEffort: 'medium' } : {}),
+              },
+            ],
+            nextCursor: null,
+          },
+        });
       return send({
         id: message.id,
         result: message.params.cursor
@@ -27,6 +60,7 @@ lines.on('line', (line) => {
               nextCursor: 'page-2',
             },
       });
+    }
     if (message.method === 'thread/start' || message.method === 'thread/resume') {
       if (scenario === 'external') {
         assert.ok(process.argv.includes('model_provider="anyagent_external"'));
@@ -51,7 +85,16 @@ lines.on('line', (line) => {
       assert.equal(message.params.config.features.shell_tool, false);
       return send({
         id: message.id,
-        result: { thread: { id: threadId }, model: 'resolved', instructionSources: [] },
+        result: {
+          thread: { id: threadId },
+          model:
+            scenario === 'empty-list-medium-only'
+              ? 'limited'
+              : mediumOnly
+                ? 'codex-medium'
+                : 'resolved',
+          instructionSources: [],
+        },
       });
     }
     if (message.method === 'mcpServerStatus/list')
@@ -64,6 +107,13 @@ lines.on('line', (line) => {
       return notify('turn/completed', { threadId, turn: { id: turnId, status: 'interrupted' } });
     }
     if (message.method === 'turn/start') {
+      if (logPath) appendFileSync(logPath, JSON.stringify(message.params) + '\n');
+      if (mediumOnly && message.params.effort !== undefined && message.params.effort !== 'medium') {
+        return send({
+          id: message.id,
+          error: { code: -32602, message: `Unsupported effort: ${String(message.params.effort)}` },
+        });
+      }
       send({ id: message.id, result: { turn: { id: turnId } } });
       notify('turn/started', { threadId, turn: { id: turnId } });
       assert.deepEqual(message.params.environments, []);
@@ -90,7 +140,10 @@ lines.on('line', (line) => {
             last: { inputTokens: 20, outputTokens: scenario === 'text-cap' ? 11 : 2 },
           },
         });
-      notify('item/completed', { threadId, item: { type: 'agentMessage', text: '{}' } });
+      notify('item/completed', {
+        threadId,
+        item: { type: 'agentMessage', text: mediumOnly ? 'OK' : '{}' },
+      });
       return notify('turn/completed', { threadId, turn: { id: turnId, status: 'completed' } });
     }
   })().catch((error) => notify('error', { error: { message: error.message }, willRetry: false }));

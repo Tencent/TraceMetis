@@ -102,6 +102,25 @@ export function decodeCliResponse(
   };
 }
 
+const CLAUDE_CLI_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
+const CODEX_CLI_EFFORTS = new Set([
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultra',
+]);
+
+function cliEffort(client: 'claude' | 'codex', effort: Effort | undefined): string | undefined {
+  if (!effort) return undefined;
+  if (client === 'claude') return CLAUDE_CLI_EFFORTS.has(effort) ? effort : undefined;
+  const mapped = effort === 'off' ? 'none' : effort;
+  return CODEX_CLI_EFFORTS.has(mapped) ? mapped : undefined;
+}
+
 /** Every call starts a fresh process in an empty directory, without filesystem/model tools. */
 export class CliModelProvider implements ModelProvider {
   constructor(private readonly options: CliModelOptions) {}
@@ -123,7 +142,7 @@ export class CliModelProvider implements ModelProvider {
     const directory = await mkdtemp(join(workspaces, 'call-'));
     const started = Date.now();
     const { client } = this.options;
-    const effort = this.options.effort ?? request.effort;
+    const effort = cliEffort(client, this.options.effort ?? request.effort);
     const system = request.messages
       .filter((m) => m.role === 'system')
       .map((m) => m.content)

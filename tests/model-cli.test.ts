@@ -215,6 +215,12 @@ process.stdout.write(${JSON.stringify(client === 'claude' ? JSON.stringify(claud
         args.some((a, i) => a === effort[0] && args[i + 1] === effort[1]),
         args.join(' '),
       );
+      await provider.generate({ ...request, model: undefined, effort: 'off' }, context);
+      const offCall = JSON.parse(await readFile(join(f.directory, 'env.json'), 'utf8')) as {
+        args: string[];
+      };
+      if (client === 'claude') assert.ok(!offCall.args.includes('--effort'));
+      else assert.ok(offCall.args.includes('model_reasoning_effort="none"'));
     }),
   );
   assert.ok(

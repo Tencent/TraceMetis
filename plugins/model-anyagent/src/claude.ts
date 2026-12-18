@@ -3,6 +3,7 @@ import type * as ClaudeSdkModule from '@anthropic-ai/claude-agent-sdk';
 import type { Effort } from '@tracemetis/core';
 
 type ClaudeSdk = Pick<typeof ClaudeSdkModule, 'query'>;
+const CLAUDE_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max']);
 
 /**
  * Use the adapter's SDK loader to opt into user settings without changing AnyAgent's defaults.
@@ -19,12 +20,18 @@ export function claudeAdapter(
       return {
         query: (args: Parameters<ClaudeSdk['query']>[0]) => {
           const level = effort();
+          const valid =
+            level && CLAUDE_EFFORTS.has(level)
+              ? (level as NonNullable<
+                  NonNullable<Parameters<ClaudeSdk['query']>[0]['options']>['effort']
+                >)
+              : undefined;
           return sdk.query({
             ...args,
             options: {
               ...args.options,
               settingSources: userSettings ? ['user'] : [],
-              ...(level ? { effort: level } : {}),
+              ...(valid ? { effort: valid } : {}),
             },
           });
         },

@@ -191,7 +191,11 @@ function overridesOf(config: UserConfig, choices: AgentChoices): AgentOverrides 
     check(setting, stage);
   }
   const pick = (setting: AgentSetting | undefined) =>
-    Object.fromEntries(AGENT_FIELDS.flatMap((f) => (setting?.[f] ? [[f, setting[f]]] : [])));
+    Object.fromEntries(
+      AGENT_FIELDS.flatMap((f) =>
+        setting?.[f] || (f === 'provider' && setting?.provider === '') ? [[f, setting[f]]] : [],
+      ),
+    );
   const overrides: AgentOverrides = {
     default: pick(choices.agent),
     ...Object.fromEntries(STAGES.map((s) => [s, pick(choices.stages[s])])),
@@ -212,7 +216,9 @@ function agentArgs(config: UserConfig, choices: AgentChoices | undefined): strin
   return (['default', ...STAGES] as const).flatMap((layer) =>
     AGENT_FIELDS.flatMap((field) => {
       const value = overrides[layer]?.[field];
-      return value ? [`--${layer === 'default' ? '' : layer + '-'}${flags[field]}`, value] : [];
+      return value || (field === 'provider' && value === '')
+        ? [`--${layer === 'default' ? '' : layer + '-'}${flags[field]}`, value]
+        : [];
     }),
   );
 }
@@ -520,7 +526,11 @@ export class Workbench implements WebHost {
     if (
       before?.state !== next.state ||
       before.detail !== next.detail ||
-      before.failed !== next.failed
+      before.failed !== next.failed ||
+      before.runtime !== next.runtime ||
+      before.authSource !== next.authSource ||
+      before.defaultModel !== next.defaultModel ||
+      before.protocol !== next.protocol
     )
       this.emit({ type: 'health', health: this.healthList() });
   }
@@ -562,6 +572,14 @@ export class Workbench implements WebHost {
         this.setHealth(t, {
           state: 'checking',
           ...(previous?.detail ? { detail: previous.detail } : {}),
+          ...(previous?.runtime ? { runtime: previous.runtime } : {}),
+          ...(previous?.authSource ? { authSource: previous.authSource } : {}),
+          ...(previous?.defaultModel ? { defaultModel: previous.defaultModel } : {}),
+          ...(provider?.protocol
+            ? { protocol: provider.protocol }
+            : previous?.protocol
+              ? { protocol: previous.protocol }
+              : {}),
         });
         const check = (async () => {
           const result = await (
@@ -583,6 +601,17 @@ export class Workbench implements WebHost {
           this.setHealth(t, {
             state: result.state,
             detail: result.detail,
+            ...('runtime' in result && result.runtime ? { runtime: result.runtime } : {}),
+            ...('authSource' in result && result.authSource
+              ? { authSource: result.authSource }
+              : {}),
+            ...('probeSource' in result && result.probeSource
+              ? { probeSource: result.probeSource }
+              : {}),
+            ...('defaultModel' in result && result.defaultModel
+              ? { defaultModel: result.defaultModel }
+              : {}),
+            ...(provider?.protocol ? { protocol: provider.protocol } : {}),
             checkedAt: new Date().toISOString(),
             source: 'check',
             ...(install ? { install } : {}),
@@ -712,18 +741,27 @@ export class Workbench implements WebHost {
         : undefined;
     if (!target) return;
     const before = this.health.get(target.kind + ':' + target.id);
+    const keepMeta = {
+      ...(before?.runtime ? { runtime: before.runtime } : {}),
+      ...(before?.probeSource ? { probeSource: before.probeSource } : {}),
+      ...(before?.defaultModel ? { defaultModel: before.defaultModel } : {}),
+      ...(before?.protocol ? { protocol: before.protocol } : {}),
+    };
     const at = { checkedAt: new Date().toISOString(), source: 'call' as const };
     const refused =
       outcome.failure === 'authentication-required' ||
       outcome.failure === 'authentication-rejected';
     if (outcome.status === 'completed')
       this.setHealth(target, {
+        ...keepMeta,
+        ...(before?.authSource ? { authSource: before.authSource } : {}),
         state: 'ok',
         detail: before?.state === 'ok' && before.detail ? before.detail : 'Answered a model call',
         ...at,
       });
     else if (refused)
       this.setHealth(target, {
+        ...keepMeta,
         state: 'down',
         detail:
           target.kind === 'provider'
@@ -733,6 +771,7 @@ export class Workbench implements WebHost {
       });
     else if (outcome.failure === 'unavailable' && target.kind === 'provider')
       this.setHealth(target, {
+        ...keepMeta,
         state: 'down',
         detail: 'Could not be reached during an analysis',
         ...at,

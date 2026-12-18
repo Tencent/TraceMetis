@@ -26,10 +26,16 @@ import {
   discoverModels,
   saveConfigView,
 } from '../packages/cli/dist/config-editor.js';
-import { observeModelCalls, reportModelCall } from '../packages/cli/dist/health.js';
+import {
+  clearAgentModelCache,
+  listOwnModels,
+  observeModelCalls,
+  reportModelCall,
+} from '../packages/cli/dist/health.js';
 import { pingAgent } from '../packages/cli/dist/connectivity.js';
 import { Workbench } from '../packages/cli/dist/workbench.js';
 import { ClaudeAdapter, type AdapterContext } from '@tracemetis/anyagent';
+import { AnyAgentModelProvider } from '@tracemetis/model-anyagent';
 
 const jsonl = (rows: unknown[]) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
@@ -1668,4 +1674,177 @@ test('the connectivity check runs Antigravity on the effort of its stage, or the
   await pingAgent({ client: 'antigravity', model: 'gemini-a', effort: 'high' }, {}, signal, root);
   const second = (await runs())[1]!;
   assert.equal(second.args[second.args.indexOf('--effort') + 1], 'high');
+});
+
+test('the connectivity check respects Codex model-specific reasoning effort capabilities', async (t) => {
+  const root = await temporary(t);
+  const bin = join(root, 'bin');
+  await mkdir(bin);
+  const fixture = fileURLToPath(new URL('./fixtures/anyagent/codex-server.mjs', import.meta.url));
+  await writeFile(join(bin, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`, {
+    mode: 0o755,
+  });
+  const codexHome = join(root, 'codex-home');
+  await mkdir(codexHome);
+  const log = join(root, 'codex-turns.jsonl');
+  const saved = {
+    PATH: process.env.PATH,
+    CODEX_HOME: process.env.CODEX_HOME,
+    FIXTURE_SCENARIO: process.env.FIXTURE_SCENARIO,
+    FIXTURE_LOG: process.env.FIXTURE_LOG,
+  };
+  process.env.PATH = bin + delimiter + (saved.PATH ?? '');
+  process.env.CODEX_HOME = codexHome;
+  process.env.FIXTURE_LOG = log;
+  t.after(() => {
+    for (const [name, value] of Object.entries(saved))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+  });
+  const readTurns = async () =>
+    (await readFile(log, 'utf8'))
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  const signal = new AbortController().signal;
+
+  // Model supports only medium without defaultReasoningEffort:
+  // configured medium uses medium, unconfigured omits effort (never sends unsupported low).
+  process.env.FIXTURE_SCENARIO = 'medium-only-no-default';
+  const configured = await pingAgent(
+    { client: 'codex', model: 'codex-medium', effort: 'medium' },
+    {},
+    signal,
+    root,
+  );
+  assert.equal(configured.ok, true, configured.error);
+  const unconfigured = await pingAgent(
+    { client: 'codex', model: 'codex-medium' },
+    {},
+    signal,
+    root,
+  );
+  assert.equal(unconfigured.ok, true, unconfigured.error);
+
+  // Model supports only medium with defaultReasoningEffort: 'medium':
+  // unconfigured falls back to the model's supported default 'medium'.
+  process.env.FIXTURE_SCENARIO = 'medium-only';
+  const defaulted = await pingAgent({ client: 'codex' }, {}, signal, root);
+  assert.equal(defaulted.ok, true, defaulted.error);
+
+  const turns = await readTurns();
+  assert.equal(turns.length, 3);
+  assert.equal(turns[0]!.effort, 'medium');
+  assert.equal('effort' in turns[1]!, false);
+  assert.equal(turns[2]!.effort, 'medium');
+});
+
+test('Codex execution respects reasoning effort capabilities from the local model catalog when app-server model/list is empty', async (t) => {
+  const root = await temporary(t);
+  const bin = join(root, 'bin');
+  const codexHome = join(root, 'codex-home');
+  await mkdir(bin);
+  await mkdir(codexHome);
+  const fixture = fileURLToPath(new URL('./fixtures/anyagent/codex-server.mjs', import.meta.url));
+  await writeFile(join(bin, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`, {
+    mode: 0o755,
+  });
+  const catalogPath = join(root, 'catalog.json');
+  await writeFile(
+    catalogPath,
+    JSON.stringify({
+      models: [
+        {
+          slug: 'limited',
+          default_reasoning_level: 'medium',
+          supported_reasoning_levels: ['medium'],
+        },
+      ],
+    }),
+  );
+  await writeFile(
+    join(codexHome, 'config.toml'),
+    `model = "limited"\nmodel_catalog_json = ${JSON.stringify(catalogPath)}\n`,
+  );
+  const log = join(root, 'codex-catalog-turns.jsonl');
+  const saved = {
+    PATH: process.env.PATH,
+    CODEX_HOME: process.env.CODEX_HOME,
+    FIXTURE_SCENARIO: process.env.FIXTURE_SCENARIO,
+    FIXTURE_LOG: process.env.FIXTURE_LOG,
+  };
+  process.env.PATH = bin + delimiter + (saved.PATH ?? '');
+  process.env.CODEX_HOME = codexHome;
+  process.env.FIXTURE_SCENARIO = 'empty-list-medium-only';
+  process.env.FIXTURE_LOG = log;
+  t.after(() => {
+    clearAgentModelCache('codex');
+    for (const [name, value] of Object.entries(saved))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+  });
+
+  const signal = new AbortController().signal;
+  clearAgentModelCache('codex');
+  const discovered = await listOwnModels('codex', signal, { refresh: true });
+  const discoveredModels = Array.isArray(discovered) ? discovered : discovered.models;
+  assert.deepEqual(discoveredModels, [
+    {
+      id: 'limited',
+      isDefault: true,
+      supportedEfforts: ['medium'],
+      defaultEffort: 'medium',
+    },
+  ]);
+
+  // 1. Connectivity check with medium configured sends medium (not unsupported low).
+  const check = await pingAgent({ client: 'codex', effort: 'medium' }, {}, signal, root);
+  assert.equal(check.ok, true, check.error);
+
+  const labelCtx = {
+    signal,
+    runId: 'catalog-effort-test',
+    budget: {
+      maxModelCalls: 2,
+      maxInputTokens: Number.MAX_SAFE_INTEGER,
+      maxOutputTokens: 2048,
+      maxRepairRounds: 0,
+    },
+  };
+  const labelRequest = {
+    messages: [
+      { role: 'system' as const, content: 'Label' },
+      { role: 'user' as const, content: 'Inspect' },
+    ],
+    maxOutputTokens: 256,
+    effort: 'high' as const,
+  };
+
+  // 2. Labelling without explicit effort override falls back from pipeline high to medium.
+  const unconfigured = new AnyAgentModelProvider({
+    client: 'codex',
+    role: 'labeler',
+    stateDirectory: root,
+  });
+  t.after(() => unconfigured.close());
+  await unconfigured.generate(labelRequest, labelCtx);
+
+  // 3. Labelling with explicit medium sends medium.
+  const explicit = new AnyAgentModelProvider({
+    client: 'codex',
+    role: 'labeler',
+    effort: 'medium',
+    stateDirectory: root,
+  });
+  t.after(() => explicit.close());
+  await explicit.generate(labelRequest, labelCtx);
+
+  const turns = (await readFile(log, 'utf8'))
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+  assert.deepEqual(
+    turns.map((turn) => turn.effort),
+    ['medium', 'medium', 'medium'],
+  );
 });

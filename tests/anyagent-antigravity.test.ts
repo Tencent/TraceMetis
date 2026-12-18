@@ -139,8 +139,8 @@ test('Antigravity lists the account’s models and says when agy is missing or s
   const { adapter } = await antigravity(t);
   const signal = new AbortController().signal;
   assert.deepEqual(await adapter.listModels(signal), [
-    { id: 'gemini-a-high', name: 'Gemini A (High)' },
-    { id: 'gemini-a-low', name: 'Gemini A (Low)' },
+    { id: 'gemini-a-high', name: 'Gemini A (High)', effortEmbedded: true, supportedEfforts: [] },
+    { id: 'gemini-a-low', name: 'Gemini A (Low)', effortEmbedded: true, supportedEfforts: [] },
     { id: 'flash' },
   ]);
   const { adapter: signedOut } = await antigravity(t, 'signed-out');
