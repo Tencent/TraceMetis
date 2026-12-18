@@ -1,6 +1,6 @@
 {
   "name": "tracemetis",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "type": "module",
   "description": "TraceMetis command-line entry point.",
   "license": "MIT",
@@ -38,13 +38,13 @@
     "postpack": "node ../../tooling/npm-readme.mjs --remove"
   },
   "dependencies": {
-    "@tracemetis/runtime": "1.0.5",
-    "@tracemetis/local-store": "1.0.5",
-    "@tracemetis/trajectory": "1.0.5",
-    "@tracemetis/model-cli": "1.0.5",
-    "@tracemetis/model-anyagent": "1.0.5",
-    "@tracemetis/presentation": "1.0.5",
-    "@tracemetis/web": "1.0.5"
+    "@tracemetis/runtime": "1.0.6",
+    "@tracemetis/local-store": "1.0.6",
+    "@tracemetis/trajectory": "1.0.6",
+    "@tracemetis/model-cli": "1.0.6",
+    "@tracemetis/model-anyagent": "1.0.6",
+    "@tracemetis/presentation": "1.0.6",
+    "@tracemetis/web": "1.0.6"
   },
   "publishConfig": {
     "access": "public"
